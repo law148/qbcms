@@ -1,0 +1,3 @@
+-- QBCMS 相册插件卸载脚本（MySQL 版本）
+DROP TABLE IF EXISTS {PREFIX}album_photo;
+DROP TABLE IF EXISTS {PREFIX}album;

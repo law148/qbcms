@@ -1,0 +1,25 @@
+{include:head.html}
+{include:header.html}
+<link rel="stylesheet" href="/static/member/member.css">
+
+<div class="main">
+    <div class="container member-container">
+        <div class="member-layout">
+            <aside class="member-sidebar">
+                {raw:member_sidebar}
+            </aside>
+            <main class="member-content">
+                <div class="auth-wrap">
+                    <h2>{raw:title}</h2>
+                    <p class="auth-message">{raw:message}</p>
+                    <div class="auth-links">
+                        <a href="{raw:back_url}">{raw:back_text}</a>
+                        {raw:confirm_link}
+                    </div>
+                </div>
+            </main>
+        </div>
+    </div>
+</div>
+
+{include:footer.html}

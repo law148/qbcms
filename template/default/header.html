@@ -1,0 +1,52 @@
+<!-- ===== 顶部栏 ===== -->
+<div class="topbar">
+    <div class="container">
+        <span class="welcome">欢迎访问 {qbcms:site_name_global}</span>
+        <span class="topbar-member">
+            {raw:member_links}
+        </span>
+    </div>
+</div>
+
+<!-- ===== 网站头部 ===== -->
+<div class="site-header">
+    <div class="container">
+        <div class="logo">
+            <div class="logo-wrap">
+                <a href="/" class="logo-link">
+                    <img src="{qbcms:site_logo}" alt="{qbcms:site_name_global}" class="logo-img">
+                </a>
+                <div class="logo-text">
+                    <h1><a href="/">{qbcms:site_name_global}</a></h1>
+                    <p class="subtitle">{qbcms:site_description_global}</p>
+                </div>
+            </div>
+        </div>
+        {raw:nav_search_form}
+    </div>
+</div>
+
+<!-- ===== 导航栏 ===== -->
+<div class="nav">
+    <div class="container">
+        <ul>
+            <li><a href="/" class="nav-home">首页</a></li>
+            {qbcms:catlist pid="0" num="20"}
+            <li><a href="[field:url]">[field:name]</a>
+                {if $children}
+                <ul class="dropdown-menu">
+                    {foreach $children as $child}
+                    <li><a href="[field:url]">[field:name]</a></li>
+                    {/foreach}
+                </ul>
+                {/if}
+            </li>
+            {/qbcms:catlist}
+            <li><a href="/topic/">专题</a></li>
+            <li><a href="{qbcms:guestbook_url}">{qbcms:guestbook_name}</a></li>
+            {qbcms:page alias="about-us"}
+            <li><a href="[field:url]">[field:name]</a></li>
+            {/qbcms:page}
+        </ul>
+    </div>
+</div>

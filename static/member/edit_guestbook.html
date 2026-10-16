@@ -1,0 +1,37 @@
+{include:head.html}
+{include:header.html}
+<link rel="stylesheet" href="/static/member/member.css">
+
+<div class="main">
+    <div class="container member-container">
+        <div class="member-layout">
+            <aside class="member-sidebar">
+                {raw:member_sidebar}
+            </aside>
+            <main class="member-content">
+                <div class="contribution-form-wrap">
+                    <h1>编辑留言</h1>
+                    {raw:error}
+                    {raw:success}
+                    <form action="{raw:form_action}" method="post" class="contribution-form">
+                        <div class="form-group">
+                            <label>联系电话（选填）</label>
+                            <input type="text" name="phone" value="{var:entry.phone}">
+                        </div>
+                        <div class="form-group">
+                            <label>留言内容 <span class="required">*</span></label>
+                            <textarea name="content" rows="6" required>{var:entry.content}</textarea>
+                        </div>
+                        <div class="form-actions">
+                            <button type="submit" class="btn-submit">保存修改</button>
+                            <a href="{raw:dashboard_url}" class="btn-outline">返回会员中心</a>
+                        </div>
+                    </form>
+                    <p class="contribution-tip">提示：修改已通过的留言后，需要重新等待管理员审核。</p>
+                </div>
+            </main>
+        </div>
+    </div>
+</div>
+
+{include:footer.html}

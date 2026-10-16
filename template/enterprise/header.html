@@ -1,0 +1,44 @@
+<!-- ===== 顶部信息栏 ===== -->
+<div class="topbar">
+    <div class="container">
+        <span class="welcome">欢迎访问 {qbcms:site_name_global} — 专业企业建站解决方案</span>
+        <span class="topbar-links">
+            <a href="{qbcms:guestbook_url}">{qbcms:guestbook_name}</a>
+            {qbcms:page alias="contact-us"}
+            <a href="[field:url]">[field:name]</a>
+            {/qbcms:page}
+        </span>
+    </div>
+</div>
+
+<!-- ===== 网站头部 ===== -->
+<div class="site-header">
+    <div class="container">
+        <div class="logo-wrap">
+            <a href="/" class="logo-link">
+                <img src="{qbcms:site_logo}" alt="{qbcms:site_name_global}" class="logo-img">
+            </a>
+            <div class="logo-text">
+                <h1><a href="/">{qbcms:site_name_global}</a></h1>
+                <p>{qbcms:site_description_global}</p>
+            </div>
+        </div>
+        <div class="header-contact">
+            <span>咨询热线：{qbcms:contact_phone}</span>
+        </div>
+    </div>
+</div>
+
+<!-- ===== 主导航 ===== -->
+<div class="main-nav">
+    <div class="container">
+        <ul>
+            <li class="active"><a href="/">首页</a></li>
+            {qbcms:catlist pid="0" num="20"}
+            <li><a href="[field:url]">[field:name]</a></li>
+            {/qbcms:catlist}
+            <li><a href="/topic/">专题中心</a></li>
+            <li><a href="/guestbook.html">{qbcms:guestbook_name}</a></li>
+        </ul>
+    </div>
+</div>

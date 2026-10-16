@@ -1,0 +1,12 @@
+# 后台目录 URL 重写
+RewriteEngine On
+RewriteCond %{REQUEST_FILENAME} -f [OR]
+RewriteCond %{REQUEST_FILENAME} -d
+RewriteRule ^ - [L]
+RewriteRule ^(.*)$ index.php [QSA,L]
+
+# 禁止访问敏感文件
+<FilesMatch "\.(sql|db|sqlite|md)$">
+  Order allow,deny
+  Deny from all
+</FilesMatch>

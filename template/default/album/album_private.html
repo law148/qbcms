@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>私密相册 - {qbcms:site_name}</title>
+<meta name="keywords" content="{qbcms:site_keywords}">
+<meta name="description" content="{qbcms:site_description}">
+<link rel="stylesheet" href="/template/default/css/style.css">
+<link rel="stylesheet" href="/static/common/album.css">
+{raw:breadcrumb_schema}
+</head>
+<body>
+
+{include:header.html}
+
+<!-- ===== 面包屑导航 ===== -->
+<div class="breadcrumb-wrap">
+    <div class="container">
+        <div class="breadcrumb">
+            {raw:breadcrumb}
+        </div>
+    </div>
+</div>
+
+<!-- ===== 私密相册提示 ===== -->
+<div class="main">
+    <div class="container">
+        <div class="content">
+            <div class="album-private">
+                <div class="album-private-icon">&#128274;</div>
+                <h2>该相册为私密相册</h2>
+                <p>只有登录会员才能查看「{var:album.title}」的内容</p>
+                <p><a class="album-private-btn" href="{var:login_url}">登录后查看</a></p>
+            </div>
+        </div>
+    </div>
+</div>
+
+{include:footer.html}
+
+</body>
+</html>

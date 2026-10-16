@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>相册 - {qbcms:site_name}</title>
+<meta name="keywords" content="{qbcms:site_keywords}">
+<meta name="description" content="{qbcms:site_description}">
+{raw:breadcrumb_schema}
+<link rel="stylesheet" href="/template/default/css/style.css">
+<link rel="stylesheet" href="/static/common/album.css">
+</head>
+<body>
+
+{include:header.html}
+
+<!-- ===== 面包屑导航 ===== -->
+<div class="breadcrumb-wrap">
+    <div class="container">
+        <div class="breadcrumb">
+            {raw:breadcrumb}
+        </div>
+    </div>
+</div>
+
+<!-- ===== 相册封面墙 ===== -->
+<div class="main">
+    <div class="container">
+        <div class="content">
+            <div class="album-page">
+                <div class="album-page-head">
+                    <h1 class="album-page-title">相册</h1>
+                    {if $is_logged_in}
+                    <span class="album-page-tip">已登录，可查看全部相册</span>
+                    {else}
+                    <span class="album-page-tip">登录后可查看私密相册</span>
+                    {/if}
+                </div>
+
+                {if $albums}
+                <div class="album-grid">
+                    {foreach $albums as $album}
+                    <div class="album-card">
+                        <a class="album-card-cover" href="/album-[field:id].html" title="[field:title]">
+                            <img src="[field:cover_image]" alt="[field:title]" loading="lazy">
+                            [field:card_badges_badge]
+                        </a>
+                        <div class="album-card-body">
+                            <h3 class="album-card-title"><a href="/album-[field:id].html">[field:title]</a></h3>
+                            <p class="album-card-meta">
+                                [field:photo_count] 张图片
+                                [field:card_desc]
+                            </p>
+                        </div>
+                    </div>
+                    {/foreach}
+                </div>
+                {else}
+                <div class="album-empty">暂无相册，敬请期待</div>
+                {/if}
+            </div>
+        </div>
+    </div>
+</div>
+
+{include:footer.html}
+
+</body>
+</html>

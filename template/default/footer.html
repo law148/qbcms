@@ -1,0 +1,70 @@
+<!-- ===== 网站底部 ===== -->
+<div class="footer">
+    <div class="container">
+        <div class="footer-info">
+            <p class="copyright">{qbcms:site_copyright}</p>
+            <p class="filing">
+                {qbcms:site_icp}
+                &nbsp;
+                {qbcms:site_beian}
+            </p>
+            <p class="contact-info">
+                站长邮箱：{qbcms:site_email}
+                &nbsp;|&nbsp;
+                QQ：{qbcms:site_qq}
+                &nbsp;|&nbsp;
+                微信：{qbcms:site_wechat}
+            </p>
+        </div>
+</div>
+</div>
+
+<script>
+// ===== 静态页动态数据：批量刷新列表浏览量 =====
+// 页面含 [data-hit-id] 元素时批量拉取最新浏览量，仅一次请求
+(function() {
+    var els = document.querySelectorAll('[data-hit-id]');
+    if (!els.length) return;
+    var ids = [];
+    for (var i = 0; i < els.length; i++) {
+        var id = parseInt(els[i].getAttribute('data-hit-id'), 10) || 0;
+        if (id && ids.indexOf(id) === -1) ids.push(id);
+    }
+    if (!ids.length) return;
+    var url = '/index.php?c=Api&a=hitsBatch&ids=' + ids.join(',');
+    fetch(url)
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            if (!data.items) return;
+            for (var j = 0; j < data.items.length; j++) {
+                var item = data.items[j];
+                var targets = document.querySelectorAll('[data-hit-id="' + item.id + '"]');
+                for (var k = 0; k < targets.length; k++) {
+                    targets[k].textContent = item.hits;
+                }
+            }
+        })
+        .catch(function() { /* 静默失败，保留静态快照 */ });
+})();
+
+// ===== 静态页登录态补偿：AJAX 检测并刷新顶部会员栏 =====
+(function() {
+    var bar = document.getElementById('member-links-bar');
+    if (!bar) return;
+    // 仅当 data-static="1"（静态生成页）时才请求补偿
+    if (bar.getAttribute('data-static') !== '1') return;
+    fetch('/index.php?c=Member&a=apiStatus')
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            if (!data || !data.isLoggedIn) return;
+            // 已登录：替换为会员入口
+            bar.innerHTML = '<a href="' + data.dashboardUrl + '" class="topbar-user">' + (data.displayName || '会员') + '</a>'
+                + '<a href="' + data.profileUrl + '" class="topbar-link">修改资料</a>'
+                + '<a href="' + data.logoutUrl + '" class="topbar-link topbar-logout">退出</a>';
+        })
+        .catch(function() { /* 静默失败，保留静态占位 */ });
+})();
+</script>
+
+</body>
+</html>

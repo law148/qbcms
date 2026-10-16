@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{var:article.title} - {qbcms:site_name_global}</title>
+<meta name="keywords" content="{qbcms:site_keywords}">
+<meta name="description" content="{qbcms:site_description}">
+<link rel="canonical" href="{qbcms:page_url}">
+<link rel="stylesheet" href="/template/enterprise/css/style.css">
+</head>
+<body>
+
+{include:header.html}
+
+<!-- ===== 面包屑导航 ===== -->
+<div class="breadcrumb-wrap">
+    <div class="container">
+        <div class="breadcrumb">
+            <a href="/">首页</a>
+            <span class="sep">&raquo;</span>
+            <a href="{var:category.url}">{var:category.name}</a>
+            <span class="sep">&raquo;</span>
+            <span class="current">{var:article.title}</span>
+        </div>
+    </div>
+</div>
+
+<div class="container">
+    <div class="home-layout">
+        <div class="home-main">
+            <div class="article-detail-page">
+                <h1>{var:article.title}</h1>
+                <div class="article-info-bar">
+                    <span>栏目：{var:category.name}</span>
+                    <span>发布时间：{var:article.time}</span>
+                    <span>作者：{var:article.author}</span>
+                    <span>来源：{var:article.source}</span>
+                    <span>阅读：{var:article.hits}</span>
+                </div>
+                <div class="article-body-content">
+                    {var:article.content}
+                </div>
+
+                <!-- 文章标签 -->
+                <div class="article-tags-bar">
+                    {var:article_tags_html}
+                </div>
+
+                <!-- 上一篇/下一篇 -->
+                <div class="article-nav-prevnext">
+                    <a href="{var:article.prev_url}">上一篇：{var:article.prev_title}</a>
+                    <a href="{var:article.next_url}">下一篇：{var:article.next_title}</a>
+                </div>
+
+                <!-- 相关文章 -->
+                <div class="related-section">
+                    <h3>相关文章</h3>
+                    <ul class="related-list">
+                        {var:related_articles_html}
+                    </ul>
+                </div>
+            </div>
+
+            <!-- 评论区域 -->
+            <div style="margin-top:30px;">
+                <div class="section-header">
+                    <h2>发表评论</h2>
+                </div>
+                <div id="commentList">
+                    {var:comments_html}
+                </div>
+                {var:comment_form}
+            </div>
+        </div>
+
+        <div class="home-sidebar">
+            <!-- 栏目导航 -->
+            <div class="widget-box">
+                <div class="widget-title">栏目导航</div>
+                <ul class="cat-tree-nav">
+                    {qbcms:catlist pid="0" num="20"}
+                    <li>
+                        <a href="[field:url]">
+                            [field:name]
+                            <span class="cat-desc">[field:description]</span>
+                        </a>
+                    </li>
+                    {/qbcms:catlist}
+                </ul>
+            </div>
+
+            <!-- 热门文章 -->
+            <div class="widget-box">
+                <div class="widget-title">热门文章</div>
+                <ol class="hot-list-compact">
+                    {qbcms:arclist num="10" order="desc" by="hits"}
+                    <li>
+                        <span class="hot-rank[field:_n <= 3 ? ' top3' : '']">[field:_n]</span>
+                        <a href="[field:url]">[field:title]</a>
+                        <span class="hot-hits">[field:hits]</span>
+                    </li>
+                    {/qbcms:arclist}
+                </ol>
+            </div>
+
+            <!-- 标签云 -->
+            <div class="widget-box">
+                <div class="widget-title">热门标签</div>
+                <div class="tag-cloud-wrap">
+                    {qbcms:tagcloud num="30"}
+                    <a href="[field:url]" style="font-size:[field:size]px;">[field:name]</a>
+                    {/qbcms:tagcloud}
+                </div>
+            </div>
+
+            <!-- 关于我们 -->
+            <div class="widget-box">
+                <div class="widget-title">关于我们</div>
+                {qbcms:page alias="about-us"}
+                <p style="font-size:13px;color:#666;line-height:1.8;">
+                    [field:description]
+                </p>
+                <p style="margin-top:10px;">
+                    <a href="[field:url]" style="color:#1a73e8;font-size:13px;">了解更多 &raquo;</a>
+                </p>
+                {/qbcms:page}
+            </div>
+        </div>
+    </div>
+</div>
+
+{include:footer.html}

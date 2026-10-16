@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>搜索结果 - {qbcms:site_name_global}</title>
+<meta name="keywords" content="{qbcms:site_keywords}">
+<meta name="description" content="{qbcms:site_description}">
+<link rel="canonical" href="{qbcms:page_url}">
+<link rel="stylesheet" href="/template/enterprise/css/style.css">
+</head>
+<body>
+
+{include:header.html}
+
+<!-- ===== 面包屑导航 ===== -->
+<div class="breadcrumb-wrap">
+    <div class="container">
+        <div class="breadcrumb">
+            <a href="/">首页</a>
+            <span class="sep">&raquo;</span>
+            <span class="current">搜索结果</span>
+        </div>
+    </div>
+</div>
+
+<div class="container">
+    <div class="search-header">
+        <h2>搜索结果：<span style="color:#1a73e8;">{var:keyword}</span></h2>
+        <div class="search-form-box">
+            <form action="/search/" method="get">
+                <input type="text" name="q" value="{var:keyword}" placeholder="请输入搜索关键词..." required>
+                <button type="submit">搜索</button>
+            </form>
+        </div>
+    </div>
+
+    <div class="home-layout">
+        <div class="home-main">
+            <div class="section-box">
+                <div class="section-header">
+                    <h2>搜索结果</h2>
+                    <span style="color:#888;font-size:13px;">共找到 {var:total} 条结果</span>
+                </div>
+                {if $no_results}
+                <div style="text-align:center;padding:60px 20px;color:#888;">
+                    <p style="font-size:16px;">未找到与 "{var:keyword}" 相关的文章</p>
+                    <p style="margin-top:10px;font-size:13px;">请尝试其他关键词或浏览栏目内容</p>
+                </div>
+                {else}
+                <ul class="article-list-mix">
+                    {qbcms:arclist keyword="auto" num="10" order="desc" by="time" page="true"}
+                    <li class="article-item">
+                        <div class="article-thumb-box">
+                            [field:thumb_img]
+                        </div>
+                        <div class="article-info-box">
+                            <h3><a href="[field:url]">[field:title]</a></h3>
+                            <p class="desc">[field:description]</p>
+                            <div class="article-meta-row">
+                                <span>[field:time]</span>
+                                <span>阅读：[field:hits]</span>
+                            </div>
+                        </div>
+                    </li>
+                    {/qbcms:arclist}
+                </ul>
+                <div class="pagination">
+                    {var:pagination}
+                </div>
+                {/if}
+            </div>
+        </div>
+
+        <div class="home-sidebar">
+            <!-- 热门文章 -->
+            <div class="widget-box">
+                <div class="widget-title">热门文章</div>
+                <ol class="hot-list-compact">
+                    {qbcms:arclist num="10" order="desc" by="hits"}
+                    <li>
+                        <span class="hot-rank[field:_n <= 3 ? ' top3' : '']">[field:_n]</span>
+                        <a href="[field:url]">[field:title]</a>
+                        <span class="hot-hits">[field:hits]</span>
+                    </li>
+                    {/qbcms:arclist}
+                </ol>
+            </div>
+
+            <!-- 栏目导航 -->
+            <div class="widget-box">
+                <div class="widget-title">栏目导航</div>
+                <ul class="cat-tree-nav">
+                    {qbcms:catlist pid="0" num="20"}
+                    <li>
+                        <a href="[field:url]">
+                            [field:name]
+                            <span class="cat-desc">[field:description]</span>
+                        </a>
+                    </li>
+                    {/qbcms:catlist}
+                </ul>
+            </div>
+        </div>
+    </div>
+</div>
+
+{include:footer.html}

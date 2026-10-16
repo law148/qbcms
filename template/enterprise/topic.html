@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{var:topic.title} - {qbcms:site_name_global}</title>
+<meta name="keywords" content="{qbcms:site_keywords}">
+<meta name="description" content="{qbcms:site_description}">
+<link rel="canonical" href="{qbcms:page_url}">
+<link rel="stylesheet" href="/template/enterprise/css/style.css">
+</head>
+<body>
+
+{include:header.html}
+
+<!-- ===== 面包屑导航 ===== -->
+<div class="breadcrumb-wrap">
+    <div class="container">
+        <div class="breadcrumb">
+            <a href="/">首页</a>
+            <span class="sep">&raquo;</span>
+            <a href="/topic/">专题中心</a>
+            <span class="sep">&raquo;</span>
+            <span class="current">{var:topic.title}</span>
+        </div>
+    </div>
+</div>
+
+<div class="container">
+    <!-- 专题封面 -->
+    <div class="topic-hero">
+        <img src="{var:topic.image}" alt="{var:topic.title}">
+        <div class="topic-hero-text">
+            <h2>{var:topic.title}</h2>
+            <p>{var:topic.description}</p>
+        </div>
+    </div>
+
+    <div class="home-layout">
+        <div class="home-main">
+            <div class="section-box">
+                <div class="section-header">
+                    <h2>专题文章</h2>
+                </div>
+                <ul class="article-list-mix">
+                    {qbcms:arclist tid="auto" num="20" order="desc" by="time" page="true"}
+                    <li class="article-item">
+                        <div class="article-thumb-box">
+                            [field:thumb_img]
+                        </div>
+                        <div class="article-info-box">
+                            <h3><a href="[field:url]">[field:title]</a></h3>
+                            <p class="desc">[field:description]</p>
+                            <div class="article-meta-row">
+                                <span>[field:time]</span>
+                                <span>阅读：[field:hits]</span>
+                            </div>
+                        </div>
+                    </li>
+                    {/qbcms:arclist}
+                </ul>
+                <div class="pagination">
+                    {var:pagination}
+                </div>
+            </div>
+        </div>
+
+        <div class="home-sidebar">
+            <!-- 热门文章 -->
+            <div class="widget-box">
+                <div class="widget-title">热门文章</div>
+                <ol class="hot-list-compact">
+                    {qbcms:arclist num="10" order="desc" by="hits"}
+                    <li>
+                        <span class="hot-rank[field:_n <= 3 ? ' top3' : '']">[field:_n]</span>
+                        <a href="[field:url]">[field:title]</a>
+                        <span class="hot-hits">[field:hits]</span>
+                    </li>
+                    {/qbcms:arclist}
+                </ol>
+            </div>
+
+            <!-- 标签云 -->
+            <div class="widget-box">
+                <div class="widget-title">热门标签</div>
+                <div class="tag-cloud-wrap">
+                    {qbcms:tagcloud num="30"}
+                    <a href="[field:url]" style="font-size:[field:size]px;">[field:name]</a>
+                    {/qbcms:tagcloud}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+{include:footer.html}

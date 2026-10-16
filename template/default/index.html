@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{qbcms:site_name}</title>
+<meta name="keywords" content="{qbcms:site_keywords}">
+<meta name="description" content="{qbcms:site_description}">
+<link rel="sitemap" type="application/xml" href="/index.php?c=Sitemap">
+<link rel="canonical" href="{qbcms:page_url}">
+<link rel="stylesheet" href="/template/default/css/style.css">
+</head>
+<body>
+
+{include:header.html}
+
+<!-- ===== 全宽轮播图 ===== -->
+<div class="swiper-container" style="background:#fff;margin-bottom:20px;">
+    <link rel="stylesheet" href="/static/vendor/swiper/swiper-bundle.min.css">
+    <div class="swiper">
+        <div class="swiper-wrapper">
+            {qbcms:slider id="1"}
+            <div class="swiper-slide">
+                <a href="[field:link]">
+                    <img src="[field:image]" alt="[field:title]">
+                </a>
+            </div>
+            {/qbcms:slider}
+        </div>
+        <div class="swiper-pagination"></div>
+        <div class="swiper-button-next"></div>
+        <div class="swiper-button-prev"></div>
+    </div>
+    <script src="/static/vendor/swiper/swiper-bundle.min.js"></script>
+    <script>
+    document.addEventListener('DOMContentLoaded', function() {
+        var wrapper = document.querySelector('.swiper-wrapper');
+        if (!wrapper || !wrapper.querySelector('.swiper-slide')) return;
+        // 读取服务器输出的轮播配置，并移除配置元素避免影响轮播结构
+        var cfg = wrapper.querySelector('.slider-config');
+        var effect = cfg ? cfg.getAttribute('data-effect') || 'slide' : 'slide';
+        var autoplay = cfg ? cfg.getAttribute('data-autoplay') === 'true' : false;
+        if (cfg) cfg.parentNode.removeChild(cfg);
+        new Swiper('.swiper', {
+            loop: true,
+            effect: effect,
+            autoplay: autoplay ? { delay: 3000, disableOnInteraction: false } : false,
+            pagination: { el: '.swiper-pagination', clickable: true },
+            navigation: { nextEl: '.swiper-button-next', prevEl: '.swiper-button-prev' }
+        });
+    });
+    </script>
+</div>
+
+<div class="main">
+    <div class="container">
+        <div class="content">
+
+            <!-- 最新文章 -->
+            <div class="section latest-articles">
+                <div class="section-header">
+                    <h2>最新文章</h2>
+                </div>
+                <ul class="article-list">
+                    {qbcms:arclist num="5" order="desc" by="time" page="true"}
+                    <li class="article-item">
+                        <div class="article-thumb">
+                            <a href="[field:url]">
+                                [field:thumb_img]
+                            </a>
+                        </div>
+                        <div class="article-body">
+                            <h3><a href="[field:url]">[field:title]</a></h3>
+                            <p class="article-desc">[field:description]</p>
+                            <div class="article-meta">
+                                <span class="date">[field:time]</span>
+                                <span class="hits">阅读(<span data-hit-id="[field:id]">[field:hits]</span>)</span>
+                            </div>
+                        </div>
+                    </li>
+                    {/qbcms:arclist}
+                </ul>
+
+                <!-- 分页 -->
+                <div class="pagination">
+                    {raw:pagination}
+                </div>
+            </div>
+        </div>
+
+        <div class="sidebar">
+            <!-- 热门文章 -->
+            <div class="widget hot-articles">
+                <h3>热门文章</h3>
+                <ol class="hot-list">
+                    {qbcms:arclist num="8" order="desc" by="hits"}
+                    <li>
+                        <a href="[field:url]">[field:title]</a>
+                        <span class="hot-hits" data-hit-id="[field:id]">[field:hits]</span>
+                    </li>
+                    {/qbcms:arclist}
+                </ol>
+            </div>
+
+            <!-- 友情链接 -->
+            <div class="section link-section">
+                <div class="section-header">
+                    <h2>友情链接</h2>
+                    <a href="/link/apply/" class="more-link">申请友链 &raquo;</a>
+                </div>
+                <div class="link-list-wrap">
+                    <ul class="link-list">
+                        {qbcms:linklist gid="0" num="20"}
+                        <li class="link-item">
+                            <a href="[field:url]" target="_blank" rel="nofollow">[field:name]</a>
+                            <span class="link-desc">[field:description]</span>
+                        </li>
+                        {/qbcms:linklist}
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+{include:footer.html}

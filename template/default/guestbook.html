@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{qbcms:site_name}</title>
+<meta name="keywords" content="{qbcms:site_keywords}">
+<meta name="description" content="{qbcms:site_description}">
+<link rel="sitemap" type="application/xml" href="/index.php?c=Sitemap">
+<link rel="canonical" href="{qbcms:page_url}">
+{raw:breadcrumb_schema}
+<link rel="stylesheet" href="/template/default/css/style.css">
+</head>
+<body>
+
+{include:header.html}
+
+<!-- ===== 面包屑导航 ===== -->
+<div class="breadcrumb-wrap">
+    <div class="container">
+        <div class="breadcrumb">
+            <a href="/">首页</a> &raquo; <span>{qbcms:guestbook_name}</span>
+        </div>
+    </div>
+</div>
+
+<!-- ===== 留言板 ===== -->
+<div class="main">
+    <div class="container">
+        <div class="content">
+            <!-- 留言列表 -->
+            <div class="guestbook-section section">
+                <div class="section-header">
+                    <h2>{qbcms:guestbook_name}</h2>
+                    <!-- 分类筛选 -->
+                    {raw:filter_html}
+                </div>
+
+                {raw:msg}
+                {raw:error}
+
+                <!-- 留言列表（模板端通过标签控制显示，无需修改控制器） -->
+                <ul class="guestbook-list">
+                {qbcms:guestbook num="4" page="true" order="desc" by="id"}
+                    <li class="guestbook-item[field:is_private_class]">
+                        [field:avatar_html]
+                        <div class="guestbook-body">
+                            <div class="guestbook-meta">
+                                <span class="guestbook-author">[field:author]</span>
+                                [field:private_badge]
+                                <span class="guestbook-time">[field:time]</span>
+                                <span class="guestbook-category-badge [field:category_class]">[field:category_name]</span>
+                            </div>
+                            <div class="guestbook-content">[field:content]</div>
+                            [field:reply_html]
+                        </div>
+                    </li>
+                {/qbcms:guestbook}
+                </ul>
+
+                {qbcms:guestbook_pagination}{/qbcms:guestbook_pagination}
+            </div>
+
+            <!-- 留言表单（支持标签自由布局） -->
+            <div class="guestbook-form-wrap section">
+                <div class="section-header">
+                    <h2>发表留言</h2>
+                </div>
+                {qbcms:guestbook_form}
+                <form method="post" action="[field:action]" class="guestbook-form">
+                    <!-- 分类选择（无分类时自动输出空，不破坏布局） -->
+                    [field:category_html]
+
+                    <!-- 昵称 / 邮箱 / 电话（独立字段，可自由布局） -->
+                    <div class="form-row form-row-3">
+                        [field:author_input]
+                        [field:email_input]
+                        [field:phone_input]
+                    </div>
+
+                    <!-- 留言内容 -->
+                    [field:content_input]
+
+                    <!-- 私密留言（仅登录会员可见） -->
+                    [field:private_checkbox]
+
+                    <!-- 验证码（后台开启时输出，关闭时为空） -->
+                    [field:captcha_html]
+
+                    <!-- 提交按钮 -->
+                    [field:submit_button]
+                </form>
+                {/qbcms:guestbook_form}
+            </div>
+            <!-- 旧模板兼容：{raw:form_html} 仍可用，字段预渲染逻辑已保留 -->
+        </div>
+
+        <div class="sidebar">
+            <div class="widget">
+                <h3>关于留言</h3>
+                <p style="font-size:13px;color:#999;line-height:1.8;">欢迎在此留下您的建议、意见或咨询，我们会尽快回复。请文明留言，禁止发布违法信息。</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+{include:footer.html}

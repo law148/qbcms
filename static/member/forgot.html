@@ -1,0 +1,31 @@
+{include:head.html}
+{include:header.html}
+<link rel="stylesheet" href="/static/member/member.css">
+
+<div class="main">
+    <div class="container">
+        <div class="content">
+            <div class="auth-wrap">
+                <h2>找回密码</h2>
+                {raw:error}
+                {raw:success}
+                <form method="post" action="{raw:form_action}" class="auth-form">
+                    <div class="form-group">
+                        <label>注册邮箱 <span class="required">*</span></label>
+                        <input type="email" name="email" value="{var:email}" required placeholder="请输入注册时填写的邮箱">
+                    </div>
+                    <div class="form-group">
+                        <button type="submit" class="btn-submit">发送验证码</button>
+                    </div>
+                </form>
+                <p class="auth-links">
+                    验证码 15 分钟内有效，每邮箱每日最多发送 3 次。
+                    <br>
+                    想起来了？<a href="{raw:login_url}">返回登录</a>
+                </p>
+            </div>
+        </div>
+    </div>
+</div>
+
+{include:footer.html}

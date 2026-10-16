@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{var:album.title} - 相册 - {qbcms:site_name}</title>
+<meta name="keywords" content="{qbcms:site_keywords}">
+<meta name="description" content="{qbcms:site_description}">
+{raw:breadcrumb_schema}
+<link rel="stylesheet" href="/template/default/css/style.css">
+<link rel="stylesheet" href="/static/common/album.css">
+</head>
+<body>
+
+{include:header.html}
+
+<!-- ===== 面包屑导航 ===== -->
+<div class="breadcrumb-wrap">
+    <div class="container">
+        <div class="breadcrumb">
+            {raw:breadcrumb}
+        </div>
+    </div>
+</div>
+
+<!-- ===== 相册详情 ===== -->
+<div class="main">
+    <div class="container">
+        <div class="content">
+            <div class="album-detail">
+                <div class="album-detail-head">
+                    <h1 class="album-detail-title">{var:album.title}</h1>
+                    {if $album_desc}
+                    <p class="album-detail-desc">{raw:album_description}</p>
+                    {/if}
+                    <a class="album-back" href="/album.html">&laquo; 返回相册列表</a>
+                </div>
+
+                {if $photos}
+                <div class="album-photo-grid">
+                    {foreach $photos as $photo}
+                    <a class="album-photo-item" href="/photo-[field:id].html" title="[field:title]">
+                        <img src="[field:image_path]" alt="[field:title]" loading="lazy">
+                    </a>
+                    {/foreach}
+                </div>
+                {else}
+                <div class="album-empty">本相册暂无图片</div>
+                {/if}
+            </div>
+        </div>
+    </div>
+</div>
+
+{include:footer.html}
+
+</body>
+</html>

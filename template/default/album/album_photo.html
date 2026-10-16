@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{var:photo.title} - {var:album.title} - 相册 - {qbcms:site_name}</title>
+<meta name="keywords" content="{qbcms:site_keywords}">
+<meta name="description" content="{qbcms:site_description}">
+{raw:breadcrumb_schema}
+<link rel="stylesheet" href="/template/default/css/style.css">
+<link rel="stylesheet" href="/static/common/album.css">
+</head>
+<body>
+
+{include:header.html}
+
+<!-- ===== 面包屑导航 ===== -->
+<div class="breadcrumb-wrap">
+    <div class="container">
+        <div class="breadcrumb">
+            {raw:breadcrumb}
+        </div>
+    </div>
+</div>
+
+<!-- ===== 单图浏览 ===== -->
+<div class="main">
+    <div class="container">
+        <div class="content">
+            <div class="album-photo-view">
+                <div class="album-photo-view-main">
+                    <img src="{var:photo.image_path}" alt="{var:photo.title}" loading="lazy">
+                    {raw:prev_link}
+                    {raw:next_link}
+                </div>
+                <div class="album-photo-view-info">
+                    <span class="album-photo-count">{var:current} / {var:total}</span>
+                    <h3 class="album-photo-title">{var:photo.title}</h3>
+                    {if $photo_desc}
+                    <p class="album-photo-desc">{raw:photo_description}</p>
+                    {/if}
+                    {raw:back_link}
+                    <a class="album-detail-entry" href="/album-{var:album.id}.html">&raquo; 返回相册</a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+{include:footer.html}
+
+</body>
+</html>

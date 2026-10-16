@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>友情链接申请 - {qbcms:site_name}</title>
+<meta name="keywords" content="{qbcms:site_keywords}">
+<meta name="description" content="友情链接申请 - {qbcms:site_name_global}">
+<link rel="sitemap" type="application/xml" href="/index.php?c=Sitemap">
+<link rel="canonical" href="{qbcms:page_url}">
+{raw:breadcrumb_schema}
+<link rel="stylesheet" href="/template/default/css/style.css">
+</head>
+<body>
+
+{include:header.html}
+
+<!-- ===== 面包屑导航 ===== -->
+<div class="breadcrumb-wrap">
+    <div class="container">
+        <div class="breadcrumb">
+            <a href="/">首页</a> &raquo; <span>友情链接申请</span>
+        </div>
+    </div>
+</div>
+
+<!-- ===== 友情链接申请 ===== -->
+<div class="main">
+    <div class="container">
+        <div class="content">
+            <div class="section">
+                <div class="section-header">
+                    <h2>申请友情链接</h2>
+                </div>
+                <p style="font-size:14px;color:#888;line-height:1.8;margin-bottom:20px;">
+                    欢迎申请友情链接。请填写下方表单提交您的站点信息，管理员审核通过后将在前台展示。<br>
+                    注意：同一 IP 每天仅可提交一次申请。
+                </p>
+
+                {raw:success}
+                {raw:error}
+                {raw:form_html}
+            </div>
+        </div>
+
+        <div class="sidebar">
+            <div class="widget">
+                <h3>申请说明</h3>
+                <ul style="font-size:13px;color:#999;line-height:2;padding-left:20px;">
+                    <li>请填写真实有效的站点信息</li>
+                    <li>站点地址需以 http:// 或 https:// 开头</li>
+                    <li>提交后需管理员审核通过</li>
+                    <li>同一 IP 每日限提交一次</li>
+                    <li>如有验证码需正确输入</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+</div>
+
+{include:footer.html}

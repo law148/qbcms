@@ -1,0 +1,11 @@
+<!-- 顶部会员链接模板片段 -->
+<span id="member-links-bar" data-static="{raw:is_static}">
+{if $is_logged_in}
+    <a href="{raw:dashboard_url}" class="topbar-user">{raw:display_name}</a>
+    <a href="{raw:profile_url}" class="topbar-link">修改资料</a>
+    <a href="{raw:logout_url}" class="topbar-link topbar-logout">退出</a>
+{else}
+    {if $register_url}<a href="{raw:register_url}" class="topbar-link">注册</a>{/if}
+    {if $login_url}<a href="{raw:login_url}" class="topbar-link">登录</a>{/if}
+{/if}
+</span>

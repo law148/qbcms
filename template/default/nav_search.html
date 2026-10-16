@@ -1,0 +1,30 @@
+<!-- nav_search.html - 顶部搜索表单模板片段（P0 预渲染模式）
+     变量：
+       {raw:article_option}  - 预渲染的文章搜索 option（或空）
+       {raw:author_option}   - 预渲染的作者搜索 option（或空）
+       {raw:comment_option}  - 预渲染的评论搜索 option（或空）
+-->
+<div class="nav-search">
+    <form action="/search/" method="get" class="nav-search-form" onsubmit="return navSearchSubmit(this)">
+        <input type="text" name="keyword" class="nav-search-input" placeholder="搜索..." />
+        <select name="scope" class="nav-search-scope">
+            <option value="all">搜全部</option>
+            {raw:article_option}
+            {raw:author_option}
+            {raw:comment_option}
+            {raw:guestbook_option}
+        </select>
+        <button type="submit" class="nav-search-btn">搜索</button>
+    </form>
+</div>
+<script>
+function navSearchSubmit(form) {
+    var kw = form.keyword.value.trim();
+    if (!kw) { form.keyword.focus(); return false; }
+    var scope = form.scope.value;
+    var url = '/search/' + encodeURIComponent(kw) + '/';
+    if (scope && scope !== 'all') url += encodeURIComponent(scope) + '/';
+    window.location.href = url;
+    return false;
+}
+</script>

@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>标签云 - {qbcms:site_name_global}</title>
+<meta name="keywords" content="{qbcms:site_keywords}">
+<meta name="description" content="{qbcms:site_description}">
+<link rel="canonical" href="{qbcms:page_url}">
+<link rel="stylesheet" href="/template/enterprise/css/style.css">
+</head>
+<body>
+
+{include:header.html}
+
+<!-- ===== 面包屑导航 ===== -->
+<div class="breadcrumb-wrap">
+    <div class="container">
+        <div class="breadcrumb">
+            <a href="/">首页</a>
+            <span class="sep">&raquo;</span>
+            <span class="current">标签云</span>
+        </div>
+    </div>
+</div>
+
+<div class="container">
+    <div class="section-box" style="text-align:center;padding:60px 30px;">
+        <div class="tag-page-header">
+            <h2>标签云</h2>
+            <p style="color:#888;margin-top:8px;">点击标签浏览相关文章</p>
+        </div>
+        <div class="tag-cloud-wrap" style="margin-top:30px;">
+            {qbcms:tagcloud num="100"}
+            <a href="[field:url]" style="font-size:[field:size]px;margin:6px 10px;">[field:name]</a>
+            {/qbcms:tagcloud}
+        </div>
+    </div>
+</div>
+
+{include:footer.html}

@@ -1,0 +1,55 @@
+{include:head.html}
+{include:header.html}
+
+<!-- ===== 面包屑导航 ===== -->
+<div class="breadcrumb-wrap">
+    <div class="container">
+        <div class="breadcrumb">
+            {raw:breadcrumb}
+        </div>
+    </div>
+</div>
+
+<!-- ===== 专题列表页 ===== -->
+<div class="main">
+    <div class="container">
+        <div class="content">
+            <div class="section">
+                <div class="section-header">
+                    <h2>专题列表</h2>
+                </div>
+                <div class="topic-grid">
+                    {qbcms:topiclist num="50"}
+                    <div class="topic-card">
+                        <div class="topic-image">
+                            <a href="[field:url]">[field:image_img]</a>
+                        </div>
+                        <div class="topic-info">
+                            <h3><a href="[field:url]">[field:title]</a></h3>
+                            <p class="topic-desc">[field:description]</p>
+                            <a href="[field:url]" class="topic-more">查看详情 &raquo;</a>
+                        </div>
+                    </div>
+                    {/qbcms:topiclist}
+                </div>
+            </div>
+        </div>
+
+        <div class="sidebar">
+            <!-- 热门文章 -->
+            <div class="widget hot-articles">
+                <h3>热门文章</h3>
+                <ol class="hot-list">
+                    {qbcms:arclist num="8" order="desc" by="hits"}
+                    <li>
+                        <a href="[field:url]">[field:title]</a>
+                        <span class="hot-hits" data-hit-id="[field:id]">[field:hits]</span>
+                    </li>
+                    {/qbcms:arclist}
+                </ol>
+            </div>
+        </div>
+    </div>
+</div>
+
+{include:footer.html}
