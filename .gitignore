@@ -1,0 +1,13 @@
+# .gitignore
+runtime/
+cache/
+logs/
+*.log
+*.sqlite
+*.db
+*.sql
+config/local.php
+.idea/
+.vscode/
+Thumbs.db
+.DS_Store
