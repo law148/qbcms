@@ -49,6 +49,17 @@ class MemberModel extends Model
             }
         }
 
+        // 手机号统一归一化并校验唯一：短信找回密码按手机号定位账号，
+        // 同一手机号挂多个账号会导致重置到非本人账号
+        if ($phone !== '') {
+            if (class_exists('\qbcms\Core\Sms')) {
+                $phone = \qbcms\Core\Sms::normalizePhone($phone);
+            }
+            if ($phone !== '' && $this->find('phone = ?', [$phone])) {
+                return ['success' => false, 'message' => '该手机号已被使用'];
+            }
+        }
+
         $displayName = $displayName ?: $username;
 
         $id = $this->insert([
@@ -375,7 +386,6 @@ class MemberModel extends Model
     public function getMemberComments($memberId, $page = 1, $pageSize = 10) {
         $memberId = (int)$memberId;
         $table = $this->db->table('comments');
-        $artTable = $this->db->table('articles');
 
         $total = (int)$this->db->fetchColumn(
             "SELECT COUNT(*) FROM {$table} WHERE member_id = ?",
@@ -383,9 +393,9 @@ class MemberModel extends Model
         );
 
         $offset = ($page - 1) * $pageSize;
-        $sql = "SELECT c.*, a.title AS article_title
-                FROM {$table} c
-                LEFT JOIN {$artTable} a ON c.article_id = a.id
+        // 多态互动：不再 JOIN articles —— 模型 / 专题 / 留言目标的 article_id 会与同号文章错配，
+        // 目标标题与链接统一交由 InteractionTarget 按 (target_type, target_key) 解析。
+        $sql = "SELECT c.* FROM {$table} c
                 WHERE c.member_id = ?
                 ORDER BY c.id DESC
                 LIMIT {$offset}, {$pageSize}";

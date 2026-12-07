@@ -5,9 +5,12 @@
 /** @var int $pendingComment */
 /** @var int $pendingGuestbook */
 /** @var int $pendingContribution */
+/** @var int $pendingBusiness */
+/** @var int $myAssignedBusiness 指派给我且未办结的业务数 */
 /** @var int $todayMember */
 /** @var bool $canComment */
 /** @var bool $canGuestbook */
+/** @var bool $canBusiness */
 /** @var bool $canContribution */
 /** @var bool $canMember */
 /** @var array $updateNotice */
@@ -24,22 +27,6 @@
             <strong>安全提醒：检测到安装目录 install/ 仍存在</strong>
             <div style="font-size:12px;color:#a16207;margin-top:4px;">请通过 FTP 软件或主机管理面板删除 <code><?php echo e($installPath); ?></code> 整个目录（含 index.php 与锁文件），防止安装向导被他人利用重新初始化站点。删除后前台、后台均可正常访问。</div>
         </div>
-    </div>
-</div>
-<?php endif; ?>
-
-<?php if (!empty($updateNotice)): ?>
-<div class="panel" style="border-color:#f59e0b;background:#fffbf0;">
-    <div class="panel-body" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
-        <span style="font-size:20px;">&#9888;</span>
-        <div style="flex:1;">
-            <strong>发现新版本：QBCMS v<?php echo e(isset($updateNotice['latest_version']) ? $updateNotice['latest_version'] : ''); ?></strong>
-            <span style="color:#888;margin-left:10px;">当前 v<?php echo defined('QBCMS_VERSION') ? QBCMS_VERSION : '1.0.0'; ?></span>
-            <?php if (!empty($updateNotice['changelog'])): ?>
-            <div style="font-size:12px;color:#a16207;margin-top:4px;max-height:40px;overflow:hidden;"><?php echo e($updateNotice['changelog']); ?></div>
-            <?php endif; ?>
-        </div>
-        <a href="<?php echo admin_url('Update'); ?>" class="btn" style="background:#f59e0b;border-color:#f59e0b;color:#fff;">前往系统更新</a>
     </div>
 </div>
 <?php endif; ?>
@@ -86,6 +73,23 @@ if ($canGuestbook) {
         'href'  => admin_url('Guestbook', 'index', ['status' => 0]),
     ];
 }
+if ($canBusiness) {
+    $quickCards[] = [
+        'label' => '待处理业务',
+        'value' => $pendingBusiness,
+        'color' => '#8b5cf6',
+        'href'  => admin_url('Business'),
+    ];
+    // 指派给我且未办结：被指派人登录后第一屏即可见；没有指派时不占卡片位
+    if (!empty($myAssignedBusiness)) {
+        $quickCards[] = [
+            'label' => '指派给我办理',
+            'value' => $myAssignedBusiness,
+            'color' => '#2563eb',
+            'href'  => admin_url('Business', 'index', ['mine' => 1]),
+        ];
+    }
+}
 if ($canMember) {
     $quickCards[] = [
         'label' => '今日会员注册',
@@ -115,7 +119,7 @@ if ($canMember) {
         <h3>快捷操作</h3>
     </div>
     <div class="panel-body" style="display:flex;gap:12px;flex-wrap:wrap;">
-        <a href="<?php echo admin_url('Article', 'create'); ?>" class="btn">发表文章</a>
+        <a href="<?php echo admin_url('Article', 'create'); ?>" class="btn">新增文章</a>
         <a href="<?php echo admin_url('Category', 'create'); ?>" class="btn btn-secondary">添加栏目</a>
         <a href="<?php echo admin_url('Settings'); ?>" class="btn btn-secondary">网站设置</a>
     </div>
@@ -127,7 +131,7 @@ if ($canMember) {
     </div>
     <div class="panel-body">
         <table class="data-table">
-            <tr><td>当前管理员</td><td><?php echo e($admin['username'] ?? ''); ?></td></tr>
+            <tr><td>当前管理员</td><td><?php echo e(admin_display_name($admin, '')); ?><?php if (trim((string)($admin['nickname'] ?? '')) !== ''): ?> <span style="color:#999;font-size:12px;">（<?php echo e($admin['username'] ?? ''); ?>）</span><?php endif; ?></td></tr>
             <tr><td>PHP 版本</td><td><?php echo PHP_VERSION; ?></td></tr>
             <tr><td>数据库类型</td><td><?php echo strtoupper(DB_TYPE); ?></td></tr>
             <tr><td>后台目录</td><td>/<?php echo e(ADMIN_DIR); ?>/</td></tr>

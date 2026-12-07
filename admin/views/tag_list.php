@@ -43,6 +43,7 @@ if (!function_exists('tag_page_url')) {
         <p class="page-desc">管理文章tags，支持编辑、合并和删除。删除tags仅移除关联，不影响文章本身。共 <?php echo (int)$total; ?> 个tags。</p>
     </div>
     <div class="page-header-right">
+        <a href="<?php echo admin_url('Tag', 'settings'); ?>" class="btn btn-secondary">设置</a>
         <a href="<?php echo admin_url('Tag', 'create'); ?>" class="btn btn-primary">+ 添加tags</a>
     </div>
 </div>

@@ -422,6 +422,14 @@ img { max-width: 100%; height: auto; }
 .article-meta .hits {
     margin-left: 15px;
 }
+.article-meta .cat {
+    margin-left: 15px;
+    color: #1a73e8;
+    text-decoration: none;
+}
+.article-meta .cat:hover {
+    text-decoration: underline;
+}
 
 /* sidebar widget */
 .widget {
@@ -720,6 +728,11 @@ img { max-width: 100%; height: auto; }
 .comment-author { font-weight: 600; color: #333; margin-right: 10px; font-size: 14px; }
 .comment-time { color: #aaa; font-size: 12px; }
 .comment-content { color: #555; line-height: 1.6; font-size: 14px; word-wrap: break-word; }
+.comment-reply { margin-top: 10px; padding: 10px 12px; background: #f7f9fc; border-left: 3px solid #1a73e8; border-radius: 0 4px 4px 0; }
+.comment-reply-header { font-size: 12px; color: #888; margin-bottom: 4px; }
+.comment-reply-author { font-weight: 600; color: #1a73e8; margin-right: 8px; }
+.comment-reply-time { color: #aaa; }
+.comment-reply-content { color: #555; line-height: 1.6; font-size: 13px; word-wrap: break-word; }
 .no-comments, .no-guestbook, .guestbook-empty { color: #999; text-align: center; padding: 20px 0; font-size: 14px; list-style: none; }
 
 /* 留言列表 */

@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{var:model.title} - {qbcms:site_name}</title>
+<meta name="keywords" content="{qbcms:site_keywords}">
+<meta name="description" content="{qbcms:site_description}">
+<link rel="canonical" href="{qbcms:page_url}">
+{raw:breadcrumb_schema}
+<link rel="stylesheet" href="/template/default/css/style.css">
+<style>
+.video-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:18px;margin:18px 0}
+.video-card{background:#fff;border:1px solid #e8eaef;border-radius:8px;overflow:hidden}
+.video-card .thumb{display:block;position:relative;aspect-ratio:16/9;background:#000}
+.video-card .thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.video-card .dur{position:absolute;right:8px;bottom:8px;background:rgba(0,0,0,.65);color:#fff;font-size:12px;padding:2px 6px;border-radius:3px}
+.video-card .body{padding:12px}
+.video-card h3{font-size:15px;margin:0 0 6px;line-height:1.5}
+.video-card h3 a{color:#222;text-decoration:none}
+.video-card p{font-size:13px;color:#777;margin:0;line-height:1.6}
+</style>
+</head>
+<body>
+{include:header.html}
+<div class="breadcrumb-wrap"><div class="container"><div class="breadcrumb">{raw:breadcrumb}</div></div></div>
+<div class="main">
+    <div class="container">
+        <div class="section">
+            <div class="section-header"><h2>{var:model.title}</h2></div>
+            {if $keyword}<div class="search-tip">搜索「{var:keyword}」，共 {var:total} 条结果</div>{/if}
+            <div class="video-grid">
+                {qbcms:contentlist name="auto" page="true"}
+                <div class="video-card">
+                    <a class="thumb" href="[field:url]">
+                        <img src="[field:cover]" alt="[field:title]">
+                        <span class="dur">[field:duration]</span>
+                    </a>
+                    <div class="body">
+                        <h3><a href="[field:url]">[field:title]</a></h3>
+                        <p>[field:summary length=60]</p>
+                    </div>
+                </div>
+                {/qbcms:contentlist}
+            </div>
+            <div class="pagination">{raw:pagination}</div>
+        </div>
+    </div>
+</div>
+{include:footer.html}
+</body>
+</html>

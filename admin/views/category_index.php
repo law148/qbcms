@@ -3,14 +3,17 @@
  * 栏目列表视图（树形展示）
  * 
  * 接收变量：
- * @var array $tree   树形栏目列表（含 level_prefix）
- * @var array $admin  管理员信息
+ * @var array $tree          树形栏目列表（含 level_prefix）
+ * @var array $contentCounts 栏目内容数映射（catId => int）
+ * @var array $modelTitles   模型标识 => 模型名称 映射
+ * @var array $admin         管理员信息
  */
 
 $saved = (int)input('saved', 0, 'get');
 $deleted = (int)input('deleted', 0, 'get');
 $batchCount = (int)input('batch_count', 0, 'get');
 $errorMsg = input('error', '', 'get');
+$contentCounts = isset($contentCounts) ? $contentCounts : [];
 ?>
 
 <?php if (!empty($saved)): ?>
@@ -63,26 +66,23 @@ $errorMsg = input('error', '', 'get');
                     <th style="width: 50px;">ID</th>
                     <th style="width: 50px;">排序</th>
                     <th>栏目名称</th>
+                    <th style="width: 90px;">模型名称</th>
                     <th style="width: 120px;">别名</th>
                     <th style="width: 120px;">列表模板</th>
                     <th style="width: 120px;">文章模板</th>
                     <th style="width: 80px;">状态</th>
-                    <th style="width: 80px;">文章数</th>
+                    <th style="width: 80px;">内容数</th>
                     <th style="width: 180px;">操作</th>
                 </tr>
             </thead>
             <tbody>
                 <?php if (empty($tree)): ?>
                 <tr>
-                    <td colspan="10" style="text-align: center; padding: 40px; color: #999;">
+                    <td colspan="11" style="text-align: center; padding: 40px; color: #999;">
                         暂无栏目，点击右上角"添加栏目"创建第一个栏目
                     </td>
                 </tr>
                 <?php else: ?>
-                    <?php
-                    // 预加载文章计数
-                    $db = \qbcms\Core\Database::getInstance();
-                    ?>
                     <?php foreach ($tree as $cat): ?>
                 <tr>
                     <td style="text-align: center;">
@@ -97,6 +97,15 @@ $errorMsg = input('error', '', 'get');
                             <span class="badge badge-top">顶级</span>
                             <?php endif; ?>
                         </td>
+                        <td>
+                            <?php
+                            $__modelName = strtolower(trim((string)($cat['model'] ?? '')));
+                            $__modelName = $__modelName !== '' ? $__modelName : 'article';
+                            $__modelTitle = (isset($modelTitles[$__modelName]) && $modelTitles[$__modelName] !== '')
+                                ? $modelTitles[$__modelName] : $__modelName;
+                            echo e($__modelTitle);
+                            ?>
+                        </td>
                         <td><?php echo e($cat['alias'] ?: '-'); ?></td>
                         <td><?php echo e($cat['template'] ?: '默认'); ?></td>
                         <td><?php echo e($cat['article_template'] ?: '默认'); ?></td>
@@ -107,14 +116,48 @@ $errorMsg = input('error', '', 'get');
                             <span class="badge badge-muted">隐藏</span>
                             <?php endif; ?>
                         </td>
-                        <td style="text-align: center;">
-                            <?php
-                            $articleCount = $db->count('articles', 'category_id = ?', [$cat['id']]);
-                            echo (int)$articleCount;
-                            ?>
-                        </td>
+                        <td style="text-align: center;"><?php echo (int)(isset($contentCounts[$cat['id']]) ? $contentCounts[$cat['id']] : 0); ?></td>
                         <td class="td-actions">
+                            <?php
+                            // 「内容管理」入口按栏目所绑模型分流：
+                            //   article / 未指定  -> 文章管理（带栏目筛选）
+                            //   topic / page     -> 内置管理页（专题管理 / 单页管理）
+                            //   link             -> 友情链接管理（链接不挂在栏目下，按模型独立维护）
+                            //   guestbook        -> 留言管理
+                            //   其他模型         -> 通用内容管理页（带栏目作用域）
+                            // 入口型模型（page/topic/guestbook/link）只承载一个固定页面，不提供「添加子栏」。
+                            $catModel = strtolower(trim((string)($cat['model'] ?? '')));
+                            if ($catModel === '') {
+                                $catModel = 'article';
+                            }
+                            $entryOnly = in_array($catModel, ['page', 'topic', 'guestbook', 'link'], true);
+                            $contentLabel = '内容管理';
+                            switch ($catModel) {
+                                case 'article':
+                                    $contentUrl = admin_url('Article', 'index', ['cid' => $cat['id']]);
+                                    break;
+                                case 'topic':
+                                    $contentUrl = admin_url('Topic');
+                                    break;
+                                case 'page':
+                                    $contentUrl = admin_url('Page');
+                                    break;
+                                case 'link':
+                                    $contentUrl = admin_url('Link');
+                                    $contentLabel = '管理链接';
+                                    break;
+                                case 'guestbook':
+                                    $contentUrl = admin_url('Guestbook');
+                                    $contentLabel = '管理留言';
+                                    break;
+                                default:
+                                    $contentUrl = admin_url('ContentModel', 'content', ['name' => $catModel, 'category_id' => $cat['id']]);
+                            }
+                            ?>
+                            <a href="<?php echo $contentUrl; ?>" class="btn-mini"><?php echo $contentLabel; ?></a>
+                            <?php if (!$entryOnly): ?>
                             <a href="<?php echo admin_url('Category', 'create', ['parent_id' => $cat['id']]); ?>" class="btn-mini">添加子栏</a>
+                            <?php endif; ?>
                             <a href="<?php echo admin_url('Category', 'edit', ['id' => $cat['id']]); ?>" class="btn-mini">编辑</a>
                             <a href="<?php echo admin_url('Category', 'delete', ['id' => $cat['id']]); ?>" 
                                class="btn-mini btn-danger-mini" 

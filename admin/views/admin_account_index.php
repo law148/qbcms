@@ -41,6 +41,7 @@
                 <tr>
                     <th style="width:60px;">ID</th>
                     <th>用户名</th>
+                    <th style="width:150px;">昵称</th>
                     <th>角色</th>
                     <th style="width:160px;">最后登录</th>
                     <th style="width:130px;">登录IP</th>
@@ -50,20 +51,24 @@
             <tbody>
                 <?php if (empty($list)): ?>
                 <tr>
-                    <td colspan="6" style="text-align:center;padding:40px;color:#999;">暂无管理员</td>
+                    <td colspan="7" style="text-align:center;padding:40px;color:#999;">暂无管理员</td>
                 </tr>
                 <?php else: ?>
                     <?php foreach ($list as $row): ?>
                     <tr>
                         <td style="text-align:center;"><?php echo (int)$row['id']; ?></td>
                         <td>
-                            <?php echo e($row['username']); ?>
+                            <a href="<?php echo admin_url('AdminAccount', 'form', ['id' => $row['id']]); ?>" title="编辑该管理员" style="color:#4A6CF7;text-decoration:none;"><?php echo e($row['username']); ?></a>
                             <?php if ((int)$row['id'] === $current_admin_id): ?>
                             <span class="badge badge-self">当前</span>
                             <?php endif; ?>
                             <?php if ((int)$row['id'] === 1): ?>
                             <span class="badge badge-super">超级</span>
                             <?php endif; ?>
+                        </td>
+                        <td style="font-size:13px;color:#555;">
+                            <?php $nicknameText = trim((string)($row['nickname'] ?? '')); ?>
+                            <?php echo $nicknameText !== '' ? e($nicknameText) : '<span style="color:#ccc;">-</span>'; ?>
                         </td>
                         <td>
                             <?php if (!empty($row['role_name'])): ?>

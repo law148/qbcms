@@ -51,7 +51,8 @@ class MemberController extends Controller
      */
     public function create() {
         $catModel = $this->model('Category');
-        $categories = $catModel->findAll('*', 'status = 1', [], 'sort_order ASC, id ASC');
+        // 投稿栏目权限只对文章模型栏目开放（会员端仅能向文章类栏目投稿）
+        $categories = $this->postableCategories($catModel);
 
         $roleModel = new MemberRoleModel();
         $roles = $roleModel->getAllRoles();
@@ -73,9 +74,10 @@ class MemberController extends Controller
             ]);
 
             if ($result['success']) {
-                // 设置栏目权限
+                // 设置栏目权限（只落文章类栏目，非文章栏目的勾选一律忽略）
                 $categoryIds = input('categories', [], 'post');
                 if (!is_array($categoryIds)) $categoryIds = [];
+                $categoryIds = $this->filterPostableCategoryIds($catModel, $categoryIds);
                 $memberModel->setCategories($result['id'], $categoryIds);
                 Log::record('member', 'add', $result['id'], input('username', '', 'post'));
                 redirect(admin_url('Member') . '&created=1');
@@ -135,7 +137,8 @@ class MemberController extends Controller
         unset($member['password']);
 
         $catModel = $this->model('Category');
-        $categories = $catModel->findAll('*', 'status = 1', [], 'sort_order ASC, id ASC');
+        // 投稿栏目权限只对文章模型栏目开放（会员端仅能向文章类栏目投稿）
+        $categories = $this->postableCategories($catModel);
 
         $roleModel = new MemberRoleModel();
         $roles = $roleModel->getAllRoles();
@@ -145,7 +148,7 @@ class MemberController extends Controller
 
             // 处理头像上传
             if (!empty($_FILES['avatar']['tmp_name']) && $_FILES['avatar']['error'] === UPLOAD_ERR_OK) {
-                $uploadResult = $this->uploadAvatar($_FILES['avatar'], $avatar);
+                $uploadResult = $this->uploadAvatar($_FILES['avatar'], $avatar, $id);
                 if (is_array($uploadResult)) {
                     $this->adminDisplay('member_form', [
                         'categories'  => $categories,
@@ -187,9 +190,10 @@ class MemberController extends Controller
             ]);
 
             if ($result['success']) {
-                // 更新栏目权限
+                // 更新栏目权限（只落文章类栏目，非文章栏目的勾选一律忽略）
                 $categoryIds = input('categories', [], 'post');
                 if (!is_array($categoryIds)) $categoryIds = [];
+                $categoryIds = $this->filterPostableCategoryIds($catModel, $categoryIds);
                 $memberModel->setCategories($id, $categoryIds);
                 Log::record('member', 'edit', $id, $member['username'] ?? '');
                 redirect(admin_url('Member') . '&updated=1');
@@ -263,11 +267,12 @@ class MemberController extends Controller
 
     /**
      * 处理头像上传
-     * @param array $file $_FILES['avatar']
+     * @param array  $file $_FILES['avatar']
      * @param string $oldAvatar 旧头像路径（用于删除旧文件）
+     * @param int    $memberId 头像归属的会员 ID（用于 uploads/avatar/{ID}/ 落盘）
      * @return string|array 新头像路径或错误数组
      */
-    private function uploadAvatar($file, $oldAvatar = '') {
+    private function uploadAvatar($file, $oldAvatar = '', $memberId = 0) {
         // 扩展名白名单
         $allowedExt  = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
         $allowedMime = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
@@ -287,7 +292,10 @@ class MemberController extends Controller
             return ['error' => '头像文件过大，最大 2MB'];
         }
 
-        $uploadDir = dirname(__DIR__, 2) . '/uploads/avatar/';
+        // 头像按会员归属落盘：uploads/avatar/{会员ID}/（会员 ID 缺失时回退 uploads/avatar/）
+        $memberId = (int)$memberId;
+        $avatarRelDir = $memberId > 0 ? ('avatar/' . $memberId . '/') : 'avatar/';
+        $uploadDir = dirname(__DIR__, 2) . '/uploads/' . $avatarRelDir;
         if (!is_dir($uploadDir)) {
             mkdir($uploadDir, 0755, true);
         }
@@ -307,7 +315,7 @@ class MemberController extends Controller
                 unlink($oldPath);
             }
         }
-        return '/uploads/avatar/' . $filename;
+        return '/uploads/' . $avatarRelDir . $filename;
     }
 
     /**
@@ -352,5 +360,68 @@ class MemberController extends Controller
         $ok = imagejpeg($dst, $destPath, 90);
         imagedestroy($dst);
         return $ok;
+    }
+
+    /**
+     * 可投稿栏目清单：栏目「允许会员投稿」开启，且所属模型「允许前台投稿」开启
+     *
+     * 默认只有文章栏目满足（文章模型默认允许投稿）；非文章模型需在模型配置中显式开启。
+     *
+     * @param mixed $catModel 栏目模型
+     * @return array
+     */
+    private function postableCategories($catModel)
+    {
+        $rows = $catModel->findAll('*', 'status = 1', [], 'sort_order ASC, id ASC');
+        $out  = [];
+        foreach ($rows as $row) {
+            if ((int)(isset($row['member_post']) ? $row['member_post'] : 0) !== 1) {
+                continue;
+            }
+            $model = strtolower(trim((string)(isset($row['model']) ? $row['model'] : 'article')));
+            if (!$this->modelAllowsMemberPost($model)) {
+                continue;
+            }
+            $out[] = $row;
+        }
+        return $out;
+    }
+
+    /**
+     * 模型是否允许前台投稿（异常时按 article 默认口径兜底）
+     *
+     * @param string $model
+     * @return bool
+     */
+    private function modelAllowsMemberPost($model)
+    {
+        try {
+            return \qbcms\Core\ModelRegistry::instance()->allowsMemberPost((string)$model);
+        } catch (\Throwable $e) {
+            return ((string)$model === 'article');
+        }
+    }
+
+    /**
+     * 过滤提交上来的栏目 ID：只保留「可投稿」栏目
+     *
+     * @param mixed $catModel    栏目模型
+     * @param array $categoryIds 提交的栏目 ID
+     * @return int[]
+     */
+    private function filterPostableCategoryIds($catModel, array $categoryIds)
+    {
+        $allowed = [];
+        foreach ($this->postableCategories($catModel) as $row) {
+            $allowed[(int)$row['id']] = true;
+        }
+        $out = [];
+        foreach ($categoryIds as $cid) {
+            $cid = (int)$cid;
+            if ($cid > 0 && isset($allowed[$cid])) {
+                $out[] = $cid;
+            }
+        }
+        return array_values(array_unique($out));
     }
 }

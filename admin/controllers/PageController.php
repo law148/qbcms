@@ -93,9 +93,14 @@ class PageController extends Controller
             redirect(admin_url('Page'));
         }
 
-        $page = $pageModel->findById($id);
+$page = $pageModel->findById($id);
         $pageModel->deleteWithCheck($id);
         Log::record('page', 'delete', $id, $page['name'] ?? '');
+
+        // 静态化：单页记录已出库，传入别名以定位待删除的静态文件
+        \qbcms\Core\StaticHtml::trigger('page', ['id' => $id, 'alias' => $page['alias'] ?? ''], 'delete');
+        $this->clearTplCache();
+
         redirect(admin_url('Page') . '&deleted=1');
     }
 
@@ -145,13 +150,20 @@ class PageController extends Controller
             'status'      => $status,
         ];
 
-        if ($id > 0) {
+if ($id > 0) {
             $pageModel->edit($id, $data);
             Log::record('page', 'edit', $id, $name);
+            $savedId = $id;
         } else {
             $newId = $pageModel->add($data);
             Log::record('page', 'add', $newId, $name);
+            $savedId = (int)$newId;
         }
+
+        // 静态化：重新生成该单页（草稿状态由 generatePage 内部按 status=1 过滤）
+        \qbcms\Core\StaticHtml::trigger('page', $savedId, $id > 0 ? 'edit' : 'publish');
+        $this->clearTplCache();
+
         redirect(admin_url('Page') . '&saved=1');
     }
 }

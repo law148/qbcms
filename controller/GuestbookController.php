@@ -55,14 +55,46 @@ class GuestbookController extends Controller
         // 验证码开关
         $captchaEnabled = Captcha::isEnabled('guestbook');
 
+        // 分类级会员开关：启用分类全部为「仅登录会员可留言」且访客未登录时，
+        // 留言表单整体替换为登录提示（受理端另有拦截，属双保险）。
+        $memberOnlyCatIds = [];
+        foreach ($categories as $cat) {
+            if (!empty($cat['member_only'])) {
+                $memberOnlyCatIds[] = (int)$cat['id'];
+            }
+        }
+        $formBlocked = !member_is_logged_in() && !empty($categories)
+            && count($memberOnlyCatIds) === count($categories);
+
         // 预渲染留言表单 HTML（向后兼容旧模板 {var:form_html}）
-        $formHtml = $this->renderForm($captchaEnabled, $categories);
+        $formHtml = $this->renderForm($captchaEnabled, $categories, $formBlocked);
 
         // 新增：字段级表单数据（供模板 {qbcms:guestbook_form} 标签拆解布局）
         $formFields = $this->renderFormFields($captchaEnabled, $categories);
 
         // 留言板页面级设置
         $guestbookSettings = $guestbookModel->getSettings();
+
+        // 留言板页面的封面图与 SEO 统一取自「留言板设置」页（栏目不再承担页面外观，只决定放哪、叫什么）
+        $gbSettingImage = trim((string)site_config('guestbook_image', ''));
+        $gbHeroImage    = $gbSettingImage;
+        $gbName         = trim((string)site_config('guestbook_seo_title', ''));
+        if ($gbName === '') { $gbName = '留言板'; }
+        $gbDesc         = trim((string)site_config('guestbook_seo_description', ''));
+        $gbKeys         = trim((string)site_config('guestbook_seo_keywords', ''));
+        $gbSiteName  = (string)site_config('site_name', '本站');
+        $gbHero = '';
+        if ($gbHeroImage !== '') {
+            $gbHero = '<div style="position:relative;max-height:320px;overflow:hidden;">'
+                . '<img src="' . e($gbHeroImage) . '" alt="' . e($gbName) . '" style="display:block;width:100%;max-height:320px;object-fit:cover;">'
+                . '<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 20px;text-align:center;background:rgba(0,0,0,.35);">'
+                . '<h1 style="margin:0 0 8px;font-size:28px;color:#fff;">' . e($gbName) . '</h1>'
+                . ($gbDesc !== '' ? '<p style="margin:0;font-size:14px;color:#fff;opacity:.9;">' . e($gbDesc) . '</p>' : '')
+                . '</div></div>';
+        }
+        $gbMeta = '<title>' . e($gbName) . ' - ' . e($gbSiteName) . '</title>'
+            . "\n" . '<meta name="keywords" content="' . e($gbKeys) . '">'
+            . "\n" . '<meta name="description" content="' . e($gbDesc) . '">';
 
         $breadcrumb = '<a href="/">首页</a> &raquo; <span>留言板</span>';
         $schemaItems = [
@@ -88,7 +120,11 @@ class GuestbookController extends Controller
             'categories'          => $categories,
             'cat_id'              => $catId,
             'filter_html'         => $filterHtml,
-            'image'               => !empty($guestbookSettings['guestbook_image']) ? $guestbookSettings['guestbook_image'] : '/covers/guestbook.png',
+            'guestbook_form_blocked' => $formBlocked,
+            // 头图：栏目封面图 > 留言板设置图；都没有时不输出（模板据 guestbook_hero 是否为空渲染区块）
+            'image'               => $gbHeroImage,
+            'guestbook_hero'      => $gbHero,
+            'guestbook_meta'      => $gbMeta,
         ]);
     }
 
@@ -149,6 +185,9 @@ class GuestbookController extends Controller
             // 管理员回复
             if ($hasReply) {
                 $replyTime = !empty($row['reply_time']) ? format_time($row['reply_time'], 'Y-m-d H:i') : '';
+                if ($replyTime && !empty($row['reply_update_time']) && (int)$row['reply_update_time'] > (int)$row['reply_time']) {
+                    $replyTime .= '（最后修改 ' . format_time($row['reply_update_time'], 'Y-m-d H:i') . '）';
+                }
                 $replyAdmin = !empty($row['reply_admin']) ? $row['reply_admin'] : '管理员';
                 $html .= '<div class="guestbook-reply">';
                 $html .= '<div class="guestbook-reply-header">' . e($replyAdmin) . '回复' . ($replyTime ? ' <span class="guestbook-reply-time">' . e($replyTime) . '</span>' : '') . '</div>';
@@ -171,14 +210,19 @@ class GuestbookController extends Controller
         $loggedIn = member_is_logged_in();
         $member = $loggedIn ? member_current() : null;
 
-        // 分类选择
+        // 分类选择（仅会员可留言的分类对未登录访客标注，受理端据此拦截）
         $categoryHtml = '';
         if (!empty($categories)) {
+            $catLoggedIn = member_is_logged_in();
             $categoryHtml .= '<div class="form-row">';
             $categoryHtml .= '<select name="category_id" class="guestbook-category-select">';
             $categoryHtml .= '<option value="0">选择留言类别（选填）</option>';
             foreach ($categories as $cat) {
-                $categoryHtml .= '<option value="' . (int)$cat['id'] . '">' . e($cat['name']) . '</option>';
+                $catLabel = e($cat['name']);
+                if (!empty($cat['member_only']) && !$catLoggedIn) {
+                    $catLabel .= '（仅会员）';
+                }
+                $categoryHtml .= '<option value="' . (int)$cat['id'] . '">' . $catLabel . '</option>';
             }
             $categoryHtml .= '</select>';
             $categoryHtml .= '</div>';
@@ -242,16 +286,26 @@ class GuestbookController extends Controller
     /**
      * 预渲染留言表单 HTML（含类别选择和私密留言选项）
      */
-    private function renderForm($captchaEnabled, $categories = []) {
+    private function renderForm($captchaEnabled, $categories = [], $blocked = false) {
+        // 全部分类仅会员可留言且访客未登录：不渲染表单，给出登录引导
+        if ($blocked) {
+            return $this->renderFormBlockedTip();
+        }
+
         $html = '<form method="post" action="' . url('Guestbook') . '" class="guestbook-form">';
 
-        // 类别选择下拉框
+        // 类别选择下拉框（仅会员可留言的分类对未登录访客标注）
         if (!empty($categories)) {
+            $catLoggedIn = member_is_logged_in();
             $html .= '<div class="form-row">';
             $html .= '<select name="category_id" class="guestbook-category-select">';
             $html .= '<option value="0">选择留言类别（选填）</option>';
             foreach ($categories as $cat) {
-                $html .= '<option value="' . (int)$cat['id'] . '">' . e($cat['name']) . '</option>';
+                $catLabel = e($cat['name']);
+                if (!empty($cat['member_only']) && !$catLoggedIn) {
+                    $catLabel .= '（仅会员）';
+                }
+                $html .= '<option value="' . (int)$cat['id'] . '">' . $catLabel . '</option>';
             }
             $html .= '</select>';
             $html .= '</div>';
@@ -299,6 +353,16 @@ class GuestbookController extends Controller
     }
 
     /**
+     * 留言表单的登录引导（启用分类全部仅会员可留言且访客未登录时替代表单）
+     * @return string
+     */
+    private function renderFormBlockedTip() {
+        return '<div class="guestbook-login-tip" style="padding:16px;background:#fffbe6;border:1px solid #ffe58f;'
+            . 'border-radius:4px;color:#8a6d3b;font-size:14px;">留言板当前仅限登录会员留言，请先 '
+            . '<a href="/member/login">登录</a>后发表。</div>';
+    }
+
+    /**
      * 处理留言提交
      * @return string|true 错误信息或 true 表示成功
      */
@@ -322,6 +386,15 @@ class GuestbookController extends Controller
         // 检查留言权限（已登录会员）
         if (member_is_logged_in() && !member_has_permission('guestbook')) {
             return '您的账号暂无留言权限，请联系管理员。';
+        }
+
+        // 分类级会员开关：仅登录会员可留言的分类，游客一律拒绝
+        // 位置固定在落库之前，且不放进会员分支，保证同时覆盖游客与会员
+        if ($categoryId > 0) {
+            $catRow = $this->model('Guestbook')->findCategory($categoryId);
+            if ($catRow && !empty($catRow['member_only']) && !member_is_logged_in()) {
+                return '该留言类别仅限登录会员留言，请先登录';
+            }
         }
 
         if (empty($author) || empty($content)) {
@@ -402,6 +475,12 @@ class GuestbookController extends Controller
                 }
             }
         }
+
+        // 新留言短信提醒管理员（开关、管理员手机号均由 Sms 内部判断，未开启时静默跳过）
+        \qbcms\Core\Sms::notifyAdmin(
+            '新留言：' . mb_substr($author, 0, 12) . ' — ' . mb_substr(preg_replace('/\s+/u', ' ', $content), 0, 40),
+            'sms_admin_guestbook'
+        );
 
         return true;
     }

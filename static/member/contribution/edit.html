@@ -55,6 +55,7 @@
     </div>
 </div>
 
+{if $editor_enabled}
 <!-- KindEditor -->
 <script src="{raw:ke_path}kindeditor-all-min.js"></script>
 <script src="{raw:ke_path}lang/zh-CN.js"></script>
@@ -65,8 +66,9 @@ KindEditor.ready(function(K) {
     var editor = K.create('textarea[name="content"]', {
         width: '100%',
         height: '500px',
-        uploadJson: '{raw:ke_path}php/upload_json.php',
-        fileManagerJson: '{raw:ke_path}php/file_manager_json.php',
+        uploadJson: '{raw:ke_path}php/upload_json.php?scope=member',
+        imageSizeLimit: '{raw:image_size_limit}',
+        fileManagerJson: '{raw:ke_path}php/file_manager_json.php?scope=member',
         allowFileManager: true,
         filterMode: false,
         items: [
@@ -85,5 +87,6 @@ KindEditor.ready(function(K) {
     });
 });
 </script>
+{/if}
 
 {include:footer.html}

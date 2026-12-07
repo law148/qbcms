@@ -122,7 +122,8 @@ if (!function_exists('log_audit_page_url')) {
                     <?php foreach ($list as $row): ?>
                     <tr class="<?php echo !empty($row['is_deleted']) ? 'row-deleted' : ''; ?>">
                         <td style="text-align: center;"><?php echo (int)$row['id']; ?></td>
-                        <td style="font-size: 13px;"><?php echo e($row['admin_username']); ?></td>
+                        <?php $auditDisplay = ($adminNames ?? [])[$row['admin_username']] ?? $row['admin_username']; ?>
+                        <td style="font-size: 13px;" title="<?php echo e('用户名：' . $row['admin_username']); ?>"><?php echo e($auditDisplay); ?></td>
                         <td>
                             <span class="badge badge-module-<?php echo e($row['module']); ?>"><?php echo e($row['module_label']); ?></span>
                         </td>

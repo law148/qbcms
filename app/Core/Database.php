@@ -41,8 +41,30 @@ class Database
                 if (!is_dir($dir)) {
                     mkdir($dir, 0755, true);
                 }
-                $this->pdo = new PDO('sqlite:' . $path);
+$this->pdo = new PDO('sqlite:' . $path);
                 $this->pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+                // SQLite 并发优化：默认关闭，由站点设置 sqlite_wal 开启。
+                // 这里直接查 settings 表（不经 site_config），避免构造器与配置读取互相递归；
+                // 旧库/只读介质或不支持 WAL 的版本一律静默跳过，不影响主流程。
+                try {
+                    $wal     = $this->pdo->query("SELECT value FROM " . $this->prefix . "settings WHERE name = 'sqlite_wal'")->fetchColumn();
+                    $journal = strtolower((string)$this->pdo->query('PRAGMA journal_mode')->fetchColumn());
+                    // 默认开启：未写入 sqlite_wal 的旧库按开启处理（并发写入减少 database is locked），显式写 '0' 才关闭
+                    $walOn = ($wal === false || $wal === null || (string)$wal === '1');
+                    if ($walOn) {
+                        // 已是 WAL 时不重复切换（切换需独占锁，成本高）
+                        if ($journal !== 'wal') {
+                            $this->pdo->query('PRAGMA journal_mode = WAL');
+                        }
+                        $this->pdo->query('PRAGMA busy_timeout = 5000');
+                        $this->pdo->query('PRAGMA synchronous = NORMAL');
+                    } elseif ($journal === 'wal') {
+                        // 开关关闭后回退默认日志模式，避免继续残留 -wal/-shm
+                        $this->pdo->exec('PRAGMA journal_mode = DELETE');
+                    }
+                } catch (\Throwable $e) {
+                    // 表不存在或介质只读：保持默认日志模式
+                }
             } else {
                 $dsn = sprintf(
                     'mysql:host=%s;port=%s;dbname=%s;charset=%s',

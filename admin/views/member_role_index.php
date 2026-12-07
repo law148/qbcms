@@ -3,10 +3,11 @@
  * 会员角色管理列表视图
  *
  * 接收变量：
- * @var array  $roles    角色列表
- * @var string $error    错误信息
- * @var int    $success  成功标记 (1=编辑成功, 2=创建成功, 3=删除成功)
- * @var array  $admin    管理员信息
+ * @var array  $roles         角色列表
+ * @var int    $defaultRoleId 系统设置里的注册默认角色 ID（member_register_default_role）
+ * @var string $error         错误信息
+ * @var int    $success       成功标记 (1=编辑成功, 2=创建成功, 3=删除成功)
+ * @var array  $admin         管理员信息
  */
 ?>
 <?php if (!empty($error)): ?>
@@ -23,7 +24,7 @@
 <div class="page-header">
     <div class="page-header-left">
         <h2>会员角色管理</h2>
-        <p class="page-desc">创建会员角色并分配前台权限，控制各会员可使用的功能（投稿、评论、留言等）</p>
+        <p class="page-desc">创建会员角色并分配前台权限，控制各会员可使用的功能（投稿、评论、留言等）；标有「注册默认」的角色即系统设置中指定的默认注册角色</p>
     </div>
     <div class="page-header-right">
         <a href="<?php echo admin_url('MemberRole', 'form'); ?>" class="btn" style="background:#1a73e8;text-decoration:none;">+ 新建角色</a>
@@ -58,8 +59,11 @@
                         <td style="text-align:center;"><?php echo (int)$row['id']; ?></td>
                         <td>
                             <?php echo e($row['name']); ?>
-                            <?php if ($row['id'] == 1): ?>
-                            <span class="badge badge-super">默认</span>
+                            <?php if ((int)$row['id'] === (int)($defaultRoleId ?? 1)): ?>
+                            <span class="badge badge-super" title="系统设置中的默认注册角色">注册默认</span>
+                            <?php endif; ?>
+                            <?php if ((int)$row['id'] === 1): ?>
+                            <span class="badge badge-muted" title="系统内置角色，不可删除、不可改名">内置</span>
                             <?php endif; ?>
                         </td>
                         <td><?php echo e($row['description'] ?: '-'); ?></td>

@@ -17,6 +17,7 @@ $catColors = [
     '内容模块' => ['#fff7e6', '#d46b08'],
     '互动'     => ['#f9f0ff', '#722ed1'],
     '自定义'   => ['#fff0f6', '#eb2f96'],
+    '动态内容' => ['#e6fffb', '#08979c'],
     '语法'     => ['#f0f0f0', '#595959'],
 ];
 
@@ -27,6 +28,7 @@ $modelLabels = [
     'topic'      => '专题',
     'guestbook'  => '留言板',
     'global'     => '全局',
+    'content'    => '动态内容',
     'syntax'     => '语法',
 ];
 ?>
@@ -68,6 +70,58 @@ $modelLabels = [
             <a href="<?php echo admin_url('TagGuide', 'index'); ?>" class="btn-mini">清除筛选</a>
             <?php endif; ?>
         </form>
+    </div>
+</div>
+
+<!-- ===== 自定义模型栏目的调用代码 ===== -->
+<div class="panel">
+    <div class="panel-header">
+        <h3>自定义模型栏目的调用代码</h3>
+    </div>
+    <div class="panel-body">
+        <?php if (empty($columnTags)): ?>
+        <div style="text-align:center;padding:30px 0;color:#999;">
+            暂无绑定自定义内容模型的栏目。到「栏目管理」新建栏目并绑定自定义模型后，这里会出现该栏目可直接复制的调用代码。
+        </div>
+        <?php else: ?>
+        <div style="display:flex;flex-direction:column;gap:14px;">
+            <?php foreach ($columnTags as $col): ?>
+            <div class="tag-card">
+                <div class="tag-card-head">
+                    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                        <strong style="font-size:14px;color:#333;"><?php echo e($col['name']); ?></strong>
+                        <span class="badge" style="background:#e6fffb;color:#08979c;"><?php echo e($col['model_title']); ?></span>
+                        <span style="font-size:12px;color:#999;">
+                            栏目 ID：<?php echo (int)$col['id']; ?>
+                            · 模型标识：<?php echo e($col['model']); ?>
+                            <?php if (!$col['visible']): ?>· 前台已隐藏<?php endif; ?>
+                        </span>
+                    </div>
+                    <button type="button" class="btn-mini" onclick="copyTag('<?php echo e($col['code_column']); ?>')">复制该栏目代码</button>
+                </div>
+                <div class="tag-sec-title">
+                    只输出本栏目的内容
+                    <?php if ((int)$col['content_count'] > 0): ?>
+                    （本栏目下已归属 <?php echo (int)$col['content_count']; ?> 条）
+                    <?php else: ?>
+                    （本栏目下暂无归属内容，先在该模型的内容管理页把内容的「栏目」指向本栏目）
+                    <?php endif; ?>
+                </div>
+                <pre class="tag-example"><code><?php echo e($col['code_column']); ?></code></pre>
+
+                <div class="tag-sec-title" style="margin-top:14px;">输出该模型全部内容（不限栏目）</div>
+                <pre class="tag-example"><code><?php echo e($col['code_model']); ?></code></pre>
+                <div style="display:flex;justify-content:flex-end;margin-top:6px;">
+                    <button type="button" class="btn-mini" onclick="copyTag('<?php echo e($col['code_model']); ?>')">复制这段</button>
+                </div>
+
+                <p class="tag-desc" style="margin:10px 0 0;">
+                    第一段按栏目 ID 限定（含子栏目），放进任意模板都只输出归属本栏目的内容；第二段不带栏目限制，输出该模型的全部已发布内容。可用字段与全部参数见下方「动态内容」分类。
+                </p>
+            </div>
+            <?php endforeach; ?>
+        </div>
+        <?php endif; ?>
     </div>
 </div>
 

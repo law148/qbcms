@@ -1,11 +1,22 @@
 <?php
 /**
- * KindEditor PHP - 文件上传
+ * KindEditor / TinyMCE 统一文件上传端点（阶段1）
  *
- * 适配 qbcms：上传到项目 uploads/ 目录，按 年/月 子目录组织
+ * 适配 qbcms：上传核心（类型白名单、大小、magic bytes、目录分级、落盘、响应格式）
+ * 已收敛到 qbcms\Core\MediaPicker，本文件仅保留入口职责：
+ *   1. 框架内合法入口标记与运行环境准备；
+ *   2. 管理员 / 会员鉴权与 CSRF 防护（逻辑与改造前保持一致）；
+ *   3. 参数解析（dir / subdir / watermark / format）并把上传交给统一入口；
+ *   4. 按 format 输出 KindEditor / TinyMCE 兼容响应。
+ *
+ * 支持参数：
+ *   ?dir=image|flash|media|file   校验目录类型（默认 image）
+ *   ?subdir=xxx                   子目录（image 存 uploads/image/，其余 uploads/<subdir>/年/月/日/）
+ *   ?watermark=0                  关闭图片水印
+ *   ?format=kindeditor|tinymce    响应格式（默认 kindeditor）
  */
 
-// 恢复 KindEditor 原始代码期望的当前工作目录（解决 Web 服务器 DocumentRoot 与脚本目录不一致导致的相对路径失败）
+// 恢复代码期望的当前工作目录（解决 Web 服务器 DocumentRoot 与脚本目录不一致导致的相对路径失败）
 chdir(__DIR__);
 
 // 标记为框架内合法入口（config.php 双保险验证）
@@ -18,15 +29,10 @@ ini_set('display_errors', '0');
 // 开启输出缓冲：防止中间过程（如被包含文件、PHP 扩展）意外输出污染 JSON 响应
 ob_start();
 
-require_once 'JSON.php';
-
 // 项目根目录（PHP 脚本位于 admin/assets/kindeditor/php/，向上四级到达项目根）
 $php_path = dirname(__FILE__) . '/';
 $project_root = realpath($php_path . '../../../..') . '/';
 
-// ===== CSRF 防护：独立脚本不过 Controller，需手动校验。
-// KindEditor 的 iframe 上传不携带 CSRF token，故增加后台 session 兜底：
-// 若管理员已登录（$_SESSION['admin_id'] 存在），允许上传；否则仍要求 token。
 require_once $project_root . 'config.php';
 require_once $project_root . 'app/Core/Helper.php';
 
@@ -37,6 +43,28 @@ if (file_exists($authHelper)) {
 }
 
 ensure_session();
+
+/**
+ * 早期失败响应：按 format 输出兼容 JSON 并退出
+ * @param string $msg
+ */
+function alert($msg)
+{
+    $format = isset($_GET['format']) ? $_GET['format'] : 'kindeditor';
+    if (!headers_sent()) {
+        header('Content-type: text/html; charset=UTF-8');
+    }
+    // 清掉任何可能的前置输出，确保 JSON 响应纯净
+    while (ob_get_level() > 0) {
+        ob_end_clean();
+    }
+    if ($format === 'tinymce') {
+        echo json_encode(array('error' => $msg));
+    } else {
+        echo json_encode(array('error' => 1, 'message' => $msg));
+    }
+    exit;
+}
 
 // 兼容管理员与会员端鉴权：管理员优先，会员已登录亦可
 $isAdmin = !empty($_SESSION['admin_id']);
@@ -65,285 +93,32 @@ if (!$sameOrigin && !($csrfToken && $sessToken && hash_equals($sessToken, $csrfT
     alert('非法请求来源，上传被拒绝。');
 }
 
-// 文件保存目录路径，指向项目 uploads 目录
-// 支持通过 GET 参数 subdir 指定子目录，用于分类存放系统图片（logo/轮播图/栏目图/专题图/单页图等）
-// 文章图片使用默认路径（无 subdir 参数），保持 uploads/年/月/ 结构不变
-$subdir = '';
-if (!empty($_GET['subdir'])) {
-    $s = preg_replace('/[^a-zA-Z0-9_-]/', '', $_GET['subdir']);
-    if ($s !== '') {
-        $subdir = $s . '/';
-    }
+// 参数解析
+$format = isset($_GET['format']) ? (string)$_GET['format'] : 'kindeditor';
+$dir    = isset($_GET['dir']) ? trim((string)$_GET['dir']) : 'image';
+if ($dir === '') {
+    $dir = 'image';
 }
+$subdir = isset($_GET['subdir']) ? (string)$_GET['subdir'] : '';
+// watermark=0 关闭水印（后台表单选择图片时使用），其余情况按需加水印
+$watermark = !(isset($_GET['watermark']) && (string)$_GET['watermark'] === '0');
 
-$save_path = $project_root . 'uploads/' . $subdir;
-$save_url = '/uploads/' . $subdir;
-//定义允许上传的文件扩展名
-// 与后台「上传文件类型」配置联动：仅允许预置安全池中被勾选的类型
-$uploadTypes = upload_allowed_types();
-$imageExts   = $uploadTypes['image'] ?? [];
-$videoExts   = $uploadTypes['video'] ?? [];
-$audioExts   = $uploadTypes['audio'] ?? [];
-$docExts     = $uploadTypes['doc'] ?? [];
-$zipExts     = $uploadTypes['archive'] ?? [];
-$ext_arr = array(
-    'image' => $imageExts,
-    // 安全池不含 Flash 可执行内容（swf/flv）；media 分类合并音视频允许类型
-    'flash' => array_merge($videoExts, $audioExts),
-    'media' => array_merge($videoExts, $audioExts),
-    // M3 修复：从白名单移除 htm/html，防止上传同源 HTML 页面造成 XSS/会话劫持跳板
-    'file'  => array_merge($imageExts, $videoExts, $audioExts, $docExts, $zipExts),
-);
-//最大文件大小
-$max_size = 1000000;
+$file = isset($_FILES['imgFile']) ? $_FILES['imgFile'] : array();
 
-//确保 uploads 目录存在
-if (!file_exists($save_path)) {
-	mkdir($save_path, 0755, true);
+// 上传场景（scope）：会员中心等会员场景显式传 scope=member，确保落盘归属会员本人
+//（同一浏览器既登录后台又登录会员时也按会员场景归属，不落到站点级目录）
+$scopeHint = isset($_GET['scope']) ? strtolower(trim((string)$_GET['scope'])) : '';
+
+$result = \qbcms\Core\MediaPicker::store($file, array(
+    'dir'       => $dir,
+    'subdir'    => $subdir,
+    'watermark' => $watermark,
+    'owner'     => \qbcms\Core\MediaPicker::ownerForScope($scopeHint),
+));
+
+// 清空缓冲，输出纯净 JSON
+while (ob_get_level() > 0) {
+    ob_end_clean();
 }
-
-$save_path = realpath($save_path) . '/';
-
-//PHP上传失败
-if (!empty($_FILES['imgFile']['error'])) {
-	switch($_FILES['imgFile']['error']){
-		case '1':
-			$error = '超过php.ini允许的大小。';
-			break;
-		case '2':
-			$error = '超过表单允许的大小。';
-			break;
-		case '3':
-			$error = '图片只有部分被上传。';
-			break;
-		case '4':
-			$error = '请选择图片。';
-			break;
-		case '6':
-			$error = '找不到临时目录。';
-			break;
-		case '7':
-			$error = '写文件到硬盘出错。';
-			break;
-		case '8':
-			$error = 'File upload stopped by extension。';
-			break;
-		case '999':
-		default:
-			$error = '未知错误。';
-	}
-	alert($error);
-}
-
-//有上传文件时
-if (empty($_FILES) === false) {
-	//原文件名
-	$file_name = $_FILES['imgFile']['name'];
-	//服务器上临时文件名
-	$tmp_name = $_FILES['imgFile']['tmp_name'];
-	//文件大小
-	$file_size = $_FILES['imgFile']['size'];
-	//检查文件名
-	if (!$file_name) {
-		alert("请选择文件。");
-	}
-	//检查目录
-	if (@is_dir($save_path) === false) {
-		alert("上传目录不存在。");
-	}
-	//检查目录写权限
-	if (@is_writable($save_path) === false) {
-		alert("上传目录没有写权限。");
-	}
-	//检查是否已上传
-	if (@is_uploaded_file($tmp_name) === false) {
-		alert("上传失败。");
-	}
-	//检查文件大小
-	if ($file_size > $max_size) {
-		alert("上传文件大小超过限制。");
-	}
-	//检查目录名
-	$dir_name = empty($_GET['dir']) ? 'image' : trim($_GET['dir']);
-	if (empty($ext_arr[$dir_name])) {
-		alert("目录名不正确。");
-	}
-	//获得文件扩展名
-	$temp_arr = explode(".", $file_name);
-	$file_ext = array_pop($temp_arr);
-	$file_ext = trim($file_ext);
-	$file_ext = strtolower($file_ext);
-	//检查扩展名
-	if (in_array($file_ext, $ext_arr[$dir_name]) === false) {
-		alert("上传文件扩展名是不允许的扩展名。\n只允许" . implode(",", $ext_arr[$dir_name]) . "格式。");
-	}
-	// M5 修复：文件头 magic bytes 二次校验，防止扩展名伪造
-	if (!verify_magic_bytes($tmp_name, $file_ext)) {
-		alert("上传文件内容与扩展名不匹配，可能已被篡改。");
-	}
-	// 系统形象图（subdir=image）直接存 image 根目录，不按年/月分级（文件名含时间戳，便于识别上传时间）
-	// 文章正文插图（无 subdir 及其他类型）保持 uploads/年/月/ 结构不变
-	if ($subdir !== 'image/') {
-		$year = date("Y");
-		$day = date("d");
-		$month = date("m");
-		$save_path .= $year . "/" . $month . "/" . $day . "/";
-		$save_url .= $year . "/" . $month . "/" . $day . "/";
-	}
-	if (!file_exists($save_path)) {
-		mkdir($save_path, 0755, true);
-	}
-	//新文件名
-	$new_file_name = date("YmdHis") . '_' . rand(10000, 99999) . '.' . $file_ext;
-	//移动文件
-	$file_path = $save_path . $new_file_name;
-	if (move_uploaded_file($tmp_name, $file_path) === false) {
-		alert("上传文件失败。");
-	}
-	// Windows 下 chmod() 不可用；PHP 8.5 已移除该函数，@ 抑制无效
-	// @chmod($file_path, 0644);
-	$file_url = $save_url . $new_file_name;
-
-	// 对图片添加水印（如果启用了水印功能，且未显式要求跳过）
-	$skipWatermark = (isset($_GET['watermark']) && $_GET['watermark'] === '0')
-		|| (isset($_POST['watermark']) && $_POST['watermark'] === '0');
-
-	if ($dir_name === 'image' && extension_loaded('gd') && !$skipWatermark) {
-		$projectRoot = realpath($php_path . '../../../..') . '/';
-		// 加载配置以获取路径常量
-		$configFile = $projectRoot . 'config.php';
-		if (file_exists($configFile)) {
-			require_once $configFile;
-		}
-		// 加载辅助函数（包含 site_config()）
-		$helperFile = $projectRoot . 'app/Core/Helper.php';
-		if (file_exists($helperFile)) {
-			require_once $helperFile;
-		}
-		// 预加载 Database 类（Watermark.fromSettings 内部依赖）
-		$dbClass = $projectRoot . 'app/Core/Database.php';
-		if (file_exists($dbClass)) {
-			require_once $dbClass;
-		}
-		// 加载水印类
-		$watermarkClass = $projectRoot . 'app/Core/Watermark.php';
-		if (file_exists($watermarkClass)) {
-			require_once $watermarkClass;
-			try {
-				$watermark = \qbcms\Core\Watermark::fromSettings();
-				$watermark->apply($file_path);
-        } catch (\Throwable $e) {
-            // 水印处理失败不影响上传，记录日志便于排查
-            error_log('[Upload Watermark] Failed: ' . $e->getMessage() . ' | File: ' . $file_path);
-        }
-		}
-	}
-
-	// 根据编辑器类型返回不同格式
-	$format = isset($_GET['format']) ? $_GET['format'] : 'kindeditor';
-	header('Content-type: text/html; charset=UTF-8');
-	// 清掉任何可能的前置输出，确保 JSON 响应纯净
-	ob_end_clean();
-	switch ($format) {
-		case 'tinymce':
-			echo json_encode(array('location' => $file_url));
-			break;
-		case 'kindeditor':
-		default:
-			echo json_encode(array('error' => 0, 'url' => $file_url));
-			break;
-	}
-	exit;
-}
-
-/**
- * 文件头 Magic Bytes 校验（M5 修复）
- * 通过读取文件头部字节与已知签名比对，防止扩展名伪造（如将 .php 改后缀为 .jpg）。
- * @param string $filePath 临时上传文件路径
- * @param string $ext       文件扩展名（小写）
- * @return bool
- */
-function verify_magic_bytes($filePath, $ext) {
-    if (!is_file($filePath) || !is_readable($filePath)) {
-        return false;
-    }
-    $handle = fopen($filePath, 'rb');
-    if (!$handle) {
-        return false;
-    }
-    $header = fread($handle, 16);
-    fclose($handle);
-    if ($header === false || strlen($header) < 2) {
-        return false;
-    }
-
-    // 文件类型签名映射（扩展名 => 头部特征字节模式或回调）
-    $signatures = [
-        // 图片类
-        'gif'  => '/^GIF[89]a/',
-        'jpg'  => '/^\xFF\xD8\xFF/',
-        'jpeg' => '/^\xFF\xD8\xFF/',
-        'png'  => '/^\x89PNG\r\n\x1a\n/',
-        'bmp'  => '/^BM/',
-        'webp' => '/^RIFF.{4}WEBP/',
-        // 文档/压缩类
-        'zip'  => '/^PK\x03\x04/',
-        'rar'  => '/^Rar!/',
-        'gz'   => '/^\x1f\x8b/',
-        'bz2'  => '/^BZ/h',
-        'pdf'  => '/^%PDF/',
-        'doc'  => '/^\xD0\xCF\x11\xE0/',   // OLE2 (旧 Word/Excel/PPT)
-        'docx' => '/^PK\x03\x04/',       // ZIP 包装（需二次校验内部 [Content_Types].xml）
-        'xls'  => '/^\xD0\xCF\x11\xE0/',
-        'xlsx' => '/^PK\x03\x04/',
-        'ppt'  => '/^\xD0\xCF\x11\xE0/',
-        'pptx' => '/^PK\x03\x04/',
-        // 音视频类
-        'mp3'  => '/^\xFF[\xE0-\xFF][\x00-\xFF]/', // MPEG audio sync
-        'mp4'  => '/^....ftyp/',           // ISO Base Media File Format
-        'wav'  => '/^RIFF.{4}WAVE/',
-        'wmv'  => '/^\x30\x26\xB2\x75\x8E\x66\xCF\x11/', // ASF GUID
-        'avi'  => '/^RIFF.{4}AVI /',
-        'flv'  => '/^FLV/',
-        'swf'  => '/^(F|C|Z)WS/',          // Flash/SWF (compressed/uncompressed/LZMA)
-        'webm' => '/^\x1A\x45\xDF\xA3/',  // EBML (Matroska/WebM)
-        'mkv'  => '/^\x1A\x45\xDF\xA3/',  // EBML (Matroska)
-        'mov'  => '/^....ftyp/',          // QuickTime (ISO Base Media)
-        'ogg'  => '/^OggS/',
-        'mid'  => '/^MThd/',
-        '7z'   => '/^7z\xBC\xAF\x27\x1C/',
-        // 文本类：txt 已从白名单移除，不再处理
-    ];
-
-    $ext = strtolower($ext);
-
-    // 未在签名表中的扩展名：保守放行（如用户自定义的新格式）
-    if (!isset($signatures[$ext])) {
-        return true;
-    }
-
-    $pattern = $signatures[$ext];
-    if ($pattern === null) {
-        // 无签名类型（如 txt），不拒绝
-        return true;
-    }
-
-    return preg_match($pattern, $header) === 1;
-}
-
-function alert($msg) {
-	$format = isset($_GET['format']) ? $_GET['format'] : 'kindeditor';
-	header('Content-type: text/html; charset=UTF-8');
-	// 清掉任何可能的前置输出，确保 JSON 响应纯净
-	ob_end_clean();
-	switch ($format) {
-		case 'tinymce':
-			echo json_encode(array('error' => $msg));
-			break;
-		case 'kindeditor':
-		default:
-			echo json_encode(array('error' => 1, 'message' => $msg));
-			break;
-	}
-	exit;
-}
+\qbcms\Core\MediaPicker::respond($result, $format);
+exit;

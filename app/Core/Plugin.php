@@ -178,7 +178,10 @@ abstract class Plugin
 
     /**
      * 返回后台菜单配置
-     * 格式：[['title' => '产品列表', 'url' => 'admin.php?c=Product&a=index', 'icon' => 'icon-list']]
+     *
+     * 系统统一把这些菜单挂到左侧「应用中心 → 官方应用」分组内，不再为每个插件生成一级菜单；
+     * 「官方应用」固定为分组首项，插件菜单按启用顺序追加在其后。控制器名与权限键保持原样。
+     * 格式：[['title' => '产品列表', 'controller' => 'Product', 'action' => 'index', 'perm' => 'plugin.x.list', 'icon' => 'icon-list']]
      * @return array
      */
     public function adminMenus()

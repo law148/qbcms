@@ -9,13 +9,29 @@
                 {raw:member_sidebar}
             </aside>
             <main class="member-content">
-                <div class="member-center">
+<div class="member-center">
+                    <!-- B2 待办入口：先把「还要办什么」摆出来，再往下是内容入口 -->
+                    <div class="member-todo">
+                        <a class="todo-card" href="{raw:mybusiness_url}">
+                            <span class="todo-num">{var:todo_count}</span>
+                            <span class="todo-label">待办业务</span>
+                            <span class="todo-hint">查看我的业务</span>
+                        </a>
+                        <a class="todo-card" href="{raw:mymessages_url}">
+                            <span class="todo-num">{var:unread_count}</span>
+                            <span class="todo-label">未读消息</span>
+                            <span class="todo-hint">查看我的消息</span>
+                        </a>
+                    </div>
+
                     <!-- 统计 -->
                     <div class="member-stats">
+                        {if $contribute_enabled}
                         <div class="stat-item">
                             <span class="stat-num">{var:article_count}</span>
                             <span class="stat-label">投稿</span>
                         </div>
+                        {/if}
                         <div class="stat-item">
                             <span class="stat-num">{var:comment_count}</span>
                             <span class="stat-label">评论</span>
@@ -34,6 +50,7 @@
                         </div>
                     </div>
 
+                    {if $contribute_enabled}
                     <!-- 我的投稿 -->
                     <div class="member-section">
                         <div class="section-header">
@@ -42,6 +59,7 @@
                         </div>
                         {raw:articles_html}
                     </div>
+                    {/if}
 
                     <!-- 我的评论 -->
                     <div class="member-section">
@@ -122,6 +140,9 @@
 .like-title:hover { color: #4A6CF7; }
 .like-time { font-size: 12px; color: #999; flex-shrink: 0; }
 .like-actions { display: flex; gap: 8px; flex-shrink: 0; }
+.fav-title-invalid { color: #bbb; }
+.like-title-invalid { color: #bbb; }
+.action-invalid { font-size: 12px; color: #bbb; }
 
 .btn-link {
     font-size: 13px; color: #4A6CF7; text-decoration: none;
@@ -131,11 +152,33 @@
 .btn-link:hover { background: #4A6CF7; color: #fff; }
 .btn-danger-link { color: #ff4d4f; border-color: #ff4d4f; }
 .btn-danger-link:hover { background: #ff4d4f; color: #fff; }
+
+/* B2 待办入口 */
+.member-todo { display: flex; gap: 16px; margin-bottom: 18px; flex-wrap: wrap; }
+.todo-card {
+    flex: 1 1 200px;
+    display: flex; flex-direction: column; align-items: flex-start;
+    padding: 16px 20px; border-radius: 10px; text-decoration: none;
+    background: linear-gradient(135deg, #4A6CF7, #6f8cff); color: #fff;
+    transition: transform 0.15s, box-shadow 0.15s;
+}
+.todo-card:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(74,108,247,0.28); }
+.todo-card .todo-num { font-size: 30px; font-weight: 700; line-height: 1.1; }
+.todo-card .todo-label { font-size: 14px; opacity: 0.95; margin-top: 2px; }
+.todo-card .todo-hint { font-size: 12px; opacity: 0.8; margin-top: 8px; }
 </style>
 
 <script>
-function unfavoriteArticle(articleId, btn) {
-    if (!confirm('确定要取消收藏这篇文章吗？')) return;
+function unfavoriteArticle(btn) {
+    var id     = btn.getAttribute('data-id') || '';
+    var target = btn.getAttribute('data-target') || 'article';
+    var name   = btn.getAttribute('data-name') || '';
+    if (!id) return;
+    if (!confirm('确定要取消收藏吗？')) return;
+    var body = 'id=' + encodeURIComponent(id) + '&action=unfavorite&target=' + encodeURIComponent(target);
+    if (target === 'model' && name !== '') {
+        body += '&name=' + encodeURIComponent(name);
+    }
     var xhr = new XMLHttpRequest();
     xhr.open('POST', '/index.php?c=Article&a=favorite', true);
     xhr.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
@@ -159,11 +202,19 @@ function unfavoriteArticle(articleId, btn) {
             }
         }
     };
-    xhr.send('id=' + articleId + '&action=unfavorite');
+    xhr.send(body);
 }
 
-function unlikeArticle(articleId, btn) {
-    if (!confirm('确定要取消点赞这篇文章吗？')) return;
+function unlikeArticle(btn) {
+    var id     = btn.getAttribute('data-id') || '';
+    var target = btn.getAttribute('data-target') || 'article';
+    var name   = btn.getAttribute('data-name') || '';
+    if (!id) return;
+    if (!confirm('确定要取消点赞吗？')) return;
+    var body = 'id=' + encodeURIComponent(id) + '&action=unlike&target=' + encodeURIComponent(target);
+    if (target === 'model' && name !== '') {
+        body += '&name=' + encodeURIComponent(name);
+    }
     var xhr = new XMLHttpRequest();
     xhr.open('POST', '/index.php?c=Article&a=like', true);
     xhr.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
@@ -187,6 +238,6 @@ function unlikeArticle(articleId, btn) {
             }
         }
     };
-    xhr.send('id=' + articleId + '&action=unlike');
+    xhr.send(body);
 }
 </script>

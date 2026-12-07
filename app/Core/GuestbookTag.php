@@ -20,7 +20,7 @@ use qbcms\Core\View;
  *
  * 列表可用字段：
  *   [field:id] [field:author] [field:email] [field:phone] [field:content]
- *   [field:time] [field:reply] [field:reply_time] [field:reply_admin]
+ *   [field:time] [field:reply] [field:reply_time] [field:reply_update_time] [field:reply_edited] [field:reply_admin]
  *   [field:category_name] [field:category_id] [field:is_private]
  *   [field:member_avatar] [field:member_username] [field:member_display_name]
  *   [field:private_badge] [field:reply_html] [field:avatar_html]
@@ -159,13 +159,27 @@ class GuestbookTag
             $formatted['avatar_html'] = '<div class="guestbook-avatar">' . e(mb_substr($authorName, 0, 1)) . '</div>';
         }
 
+        // 回复时间派生字段：「首次回复时间」与「最后修改时间」语义分离
+        // reply_time        = 首次回复时间（回复时效判定基准，修改回复不会改变它）
+        // reply_update_time = 最后修改时间（每次保存都刷新）
+        // reply_edited      = 是否被修改过（1/0，供模板做条件判断）
+        $formatted['reply_time'] = !empty($row['reply_time']) ? format_time($row['reply_time'], 'Y-m-d H:i') : '';
+        $formatted['reply_update_time'] = !empty($row['reply_update_time'])
+            ? format_time($row['reply_update_time'], 'Y-m-d H:i')
+            : $formatted['reply_time'];
+        $formatted['reply_edited'] = (!empty($row['reply_time']) && !empty($row['reply_update_time'])
+            && (int)$row['reply_update_time'] > (int)$row['reply_time']) ? 1 : 0;
+
         // 管理员回复 HTML
         if ($hasReply) {
-            $replyTime = !empty($row['reply_time']) ? format_time($row['reply_time'], 'Y-m-d H:i') : '';
             $replyAdmin = !empty($row['reply_admin']) ? $row['reply_admin'] : '管理员';
+            $replyMeta = $formatted['reply_time'];
+            if (!empty($formatted['reply_edited'])) {
+                $replyMeta .= '（最后修改 ' . $formatted['reply_update_time'] . '）';
+            }
             $formatted['reply_html'] = '<div class="guestbook-reply">'
                 . '<div class="guestbook-reply-header">' . e($replyAdmin) . ' 回复'
-                . ($replyTime ? ' <span class="guestbook-reply-time">' . e($replyTime) . '</span>' : '')
+                . ($replyMeta ? ' <span class="guestbook-reply-time">' . e($replyMeta) . '</span>' : '')
                 . '</div>'
                 . '<div class="guestbook-reply-body">' . nl2br(e($row['reply'])) . '</div>'
                 . '</div>';

@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{var:title} - {qbcms:site_name}</title>
+<meta name="keywords" content="{qbcms:site_keywords}">
+<meta name="description" content="{qbcms:site_description}">
+<meta property="og:type" content="article">
+<meta property="og:title" content="{var:title}">
+<meta property="og:description" content="{qbcms:site_description}">
+<meta name="robots" content="noindex, nofollow">
+<link rel="canonical" href="{qbcms:page_url}">
+{raw:breadcrumb_schema}
+<link rel="stylesheet" href="/template/default/css/style.css">
+<link rel="stylesheet" href="/static/detail/detail.css">
+<link rel="stylesheet" href="/static/detail/model-detail.css">
+</head>
+<body>
+
+{include:header.html}
+
+<!-- ===== 面包屑导航 ===== -->
+<div class="breadcrumb-wrap">
+    <div class="container">
+        <div class="breadcrumb">
+            {raw:breadcrumb}
+        </div>
+    </div>
+</div>
+
+<!-- ===== 会员受限内容页（整篇受限时的统一落地页，不含任何内容字段） ===== -->
+<div class="main">
+    <div class="container">
+        <div class="content">
+            <div class="article-wrap">
+                <div class="article-header">
+                    <h1 class="article-title">{var:title}</h1>
+                    <div class="article-info">
+                        <span class="model">所属模型：{var:model.title}</span>
+                    </div>
+                </div>
+
+                {raw:restricted_tip_html}
+            </div>
+        </div>
+    </div>
+</div>
+
+{include:footer.html}
+
+</body>
+</html>

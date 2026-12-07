@@ -6,7 +6,7 @@
     <div class="container">
         <!-- 搜索表单 -->
         <div class="search-form-wrap">
-            <form class="search-form" action="/search/" method="get" onsubmit="return searchPageSubmit(this)">
+            <form class="search-form" action="{qbcms:search_url}" method="get" onsubmit="return searchPageSubmit(this)">
                 <input type="text" name="keyword" class="search-input" value="{var:keyword}" placeholder="请输入关键词..." required>
                 <select name="scope" class="search-scope" aria-label="搜索范围">
                     {raw:scopeOptions}
@@ -87,8 +87,15 @@ function searchPageSubmit(form) {
     var kw = form.keyword.value.trim();
     if (!kw) { form.keyword.focus(); return false; }
     var scope = form.scope.value;
-    var url = '/search/' + encodeURIComponent(kw) + '/';
-    if (scope && scope !== 'all') url += encodeURIComponent(scope) + '/';
+    var __sBase = '{qbcms:search_url}';
+    var url;
+    if (__sBase.indexOf('index.php') >= 0) {
+        url = __sBase + '&keyword=' + encodeURIComponent(kw);
+        if (scope && scope !== 'all') url += '&scope=' + encodeURIComponent(scope);
+    } else {
+        url = __sBase + encodeURIComponent(kw) + '/';
+        if (scope && scope !== 'all') url += encodeURIComponent(scope) + '/';
+    }
     window.location.href = url;
     return false;
 }

@@ -55,6 +55,9 @@ if (!function_exists('guestbook_page_url')) {
         <h2>留言管理</h2>
         <p class="page-desc">共 <?php echo (int)$total; ?> 条留言</p>
     </div>
+    <div class="page-header-right">
+        <a href="<?php echo admin_url('GuestbookCategory', 'index'); ?>" class="btn btn-secondary">设置</a>
+    </div>
 </div>
 
 <!-- 筛选器 + 分页条数 -->
@@ -217,7 +220,14 @@ if (!function_exists('guestbook_page_url')) {
                                 <div class="reply-form-header">
                                     <strong>管理员回复</strong>
                                     <?php if (!empty($row['reply_time'])): ?>
-                                    <span style="color:#999;font-size:12px;">上次回复：<?php echo date('Y-m-d H:i', $row['reply_time']); ?></span>
+                                    <?php
+                                        $replyEdited = !empty($row['reply_update_time']) && (int)$row['reply_update_time'] > (int)$row['reply_time'];
+                                        $replyMeta = '首次回复：' . date('Y-m-d H:i', $row['reply_time']);
+                                        if ($replyEdited) {
+                                            $replyMeta .= ' · 最后修改：' . date('Y-m-d H:i', $row['reply_update_time']);
+                                        }
+                                    ?>
+                                    <span style="color:#999;font-size:12px;"><?php echo $replyMeta; ?></span>
                                     <?php endif; ?>
                                 </div>
                                 <textarea name="reply" rows="3" placeholder="请输入回复内容..." required maxlength="2000"><?php echo !empty($row['reply']) ? e($row['reply']) : ''; ?></textarea>

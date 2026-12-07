@@ -7,12 +7,15 @@
  * @var array          $permMap        权限点映射 [key => name]
  * @var array          $selectedPerms  已选权限
  * @var bool           $isSuper        是否为全部权限
+ * @var int            $defaultRoleId  系统设置里的注册默认角色 ID
  * @var array          $admin          管理员信息
  */
 
 $isEdit = !empty($role);
 $roleId = $isEdit ? (int)$role['id'] : 0;
-$isDefaultRole = $isEdit && $roleId == 1;
+// 内置角色（id=1）受保护：不可改名、不可禁用；注册默认角色由系统设置决定，此处仅作标记
+$isBuiltinRole = $isEdit && $roleId == 1;
+$isRegisterDefault = $isEdit && $roleId > 0 && $roleId === (int)($defaultRoleId ?? 1);
 ?>
 <?php $error = input('error', '', 'get'); ?>
 <?php if (!empty($error)): ?>
@@ -38,9 +41,13 @@ $isDefaultRole = $isEdit && $roleId == 1;
                 <label>角色名称 <span class="required">*</span></label>
                 <input type="text" name="name" value="<?php echo $isEdit ? e($role['name']) : ''; ?>"
                        placeholder="如：高级会员" required maxlength="50" style="width:300px;"
-                       <?php echo $isDefaultRole ? 'readonly' : ''; ?>>
-                <?php if ($isDefaultRole): ?>
-                <span style="font-size:12px;color:#999;margin-left:8px;">默认角色名称不可修改</span>
+                       <?php echo $isBuiltinRole ? 'readonly' : ''; ?>>
+                <?php if ($isBuiltinRole): ?>
+                <span style="font-size:12px;color:#999;margin-left:8px;">内置角色名称不可修改</span>
+                <?php endif; ?>
+                <?php if ($isRegisterDefault): ?>
+                <span class="badge badge-super" style="margin-left:8px;" title="由系统设置指定">注册默认</span>
+                <span style="font-size:12px;color:#999;">该角色为新会员注册时的默认角色，如需改选请在系统设置中调整</span>
                 <?php endif; ?>
             </div>
 
@@ -50,7 +57,7 @@ $isDefaultRole = $isEdit && $roleId == 1;
                        placeholder="简要描述该角色的职责" maxlength="200" style="width:400px;">
             </div>
 
-            <?php if (!$isDefaultRole): ?>
+            <?php if (!$isBuiltinRole): ?>
             <div class="form-group">
                 <label>状态</label>
                 <select name="status" style="padding:8px 12px;border:1px solid #ddd;border-radius:4px;font-size:14px;">
@@ -69,7 +76,7 @@ $isDefaultRole = $isEdit && $roleId == 1;
                     <label class="perm-checkbox perm-all">
                         <input type="checkbox" name="is_super" value="1" id="permSuper"
                                <?php echo $isSuper ? 'checked' : ''; ?>
-                               <?php echo $isDefaultRole ? 'disabled' : ''; ?>
+                               <?php echo $isBuiltinRole ? 'disabled' : ''; ?>
                                onchange="toggleAllPerms(this);">
                         <span><strong>全部权限</strong></span>
                         <span style="font-size:12px;color:#999;margin-left:6px;">勾选后拥有所有前台功能权限</span>

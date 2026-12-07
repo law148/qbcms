@@ -1,0 +1,28 @@
+{include:head.html}
+{include:header.html}
+<link rel="stylesheet" href="/static/member/member.css">
+
+<div class="main">
+    <div class="container member-container">
+        <div class="member-layout">
+            <aside class="member-sidebar">
+                {raw:member_sidebar}
+            </aside>
+            <main class="member-content">
+                <div class="contribution-wrap">
+                    <div class="contribution-header">
+                        <h1>我的业务</h1>
+                        <a href="{raw:dashboard_url}" class="btn-outline">返回会员中心</a>
+                    </div>
+                    <p class="biz-current">当前分类：{raw:current_label}</p>
+                    <div class="contribution-stats">
+                        共 <strong>{var:total}</strong> 条业务，在办 <strong>{var:open_count}</strong> 条
+                    </div>
+                    {raw:list_html}
+                </div>
+            </main>
+        </div>
+    </div>
+</div>
+
+{include:footer.html}

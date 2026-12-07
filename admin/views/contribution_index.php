@@ -40,6 +40,12 @@ if (!function_exists('contrib_page_url')) {
 <div class="alert alert-error"><strong>操作失败：</strong><?php echo e($errorMsg); ?></div>
 <?php endif; ?>
 
+<div style="margin-bottom:14px;padding:10px 14px;border-radius:8px;background:#f2f5ff;color:#1a5fd0;font-size:13px;">
+    本页只列文章投稿。非文章模型（自定义模型）投稿在「业务工作台」办理：
+    <a href="<?php echo admin_url('Business', 'index', ['post' => 1]); ?>" style="color:#1a5fd0;text-decoration:underline;">前往仅看投稿</a>
+    。两处办理互不改写状态，文章投稿仍在本页审核与发布。
+</div>
+
 <div class="page-header">
     <div class="page-header-left">
         <h2>投稿审核</h2>

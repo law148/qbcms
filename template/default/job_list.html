@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{if $category_name}{var:category_name}{else}{var:model.title}{/if} - {qbcms:site_name}</title>
+<meta name="keywords" content="{qbcms:site_keywords}">
+<meta name="description" content="{qbcms:site_description}">
+<meta property="og:type" content="website">
+<meta property="og:title" content="{if $category_name}{var:category_name}{else}{var:model.title}{/if}">
+<meta property="og:description" content="{qbcms:site_description}">
+<link rel="canonical" href="{qbcms:page_url}">
+{raw:breadcrumb_schema}
+<link rel="icon" type="image/x-icon" href="/favicon.ico">
+<link rel="stylesheet" href="/template/default/css/style.css">
+<style>
+/* ===== 招聘列表页 · 精简版 ===== */
+.job-list-wrap { padding: 4px 0 12px; }
+.job-count-tip { color: #99a0ac; font-size: 13px; margin: 10px 0 0; }
+.job-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 18px;
+    margin: 18px 0 6px;
+}
+.job-card {
+    width: calc(50% - 9px);
+    background: #fff;
+    border: 1px solid #eceef2;
+    border-radius: 10px;
+    padding: 20px 22px;
+    display: flex;
+    flex-direction: column;
+    transition: box-shadow .25s, transform .25s, border-color .25s;
+}
+.job-card:hover {
+    box-shadow: 0 8px 24px rgba(74, 108, 247, .1);
+    transform: translateY(-2px);
+    border-color: #dfe7ff;
+}
+.job-card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+}
+.job-title {
+    font-size: 18px;
+    line-height: 1.5;
+    color: #22262e;
+    font-weight: 600;
+    margin: 0;
+}
+.job-title a { color: inherit; text-decoration: none; }
+.job-title a:hover { color: #4A6CF7; }
+.job-badges { display: flex; gap: 6px; flex-shrink: 0; }
+.job-badge {
+    display: none;
+    padding: 2px 8px;
+    font-size: 12px;
+    line-height: 1.6;
+    border-radius: 4px;
+}
+.job-badge.badge-recommend { color: #fff; background: #4A6CF7; }
+.job-badge.badge-top { color: #d96b16; background: #fff2e8; }
+.job-badge.on { display: inline-block; }
+
+.job-salary {
+    margin: 12px 0 10px;
+    color: #e8452c;
+    font-size: 18px;
+    font-weight: 700;
+}
+.job-salary .salary-sub { color: #99a0ac; font-size: 12px; font-weight: 400; margin-left: 6px; }
+
+.job-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    margin-bottom: 12px;
+}
+.job-meta .chip {
+    padding: 2px 10px;
+    border-radius: 4px;
+    background: #f5f7fa;
+    color: #5b6472;
+    font-size: 12px;
+    line-height: 1.8;
+}
+.job-meta .chip-dept { background: #f0f4ff; color: #4A6CF7; }
+
+.job-desc {
+    font-size: 13px;
+    color: #7a8190;
+    line-height: 1.7;
+    margin: 0 0 14px;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    min-height: 44px;
+}
+.job-foot {
+    margin-top: auto;
+    padding-top: 12px;
+    border-top: 1px dashed #f0f2f5;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 12px;
+    color: #99a0ac;
+}
+.job-foot .deadline { color: #7a8190; }
+.job-foot .deadline.soon { color: #d93025; }
+.job-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 14px;
+    border-radius: 5px;
+    font-size: 13px;
+    color: #4A6CF7;
+    background: #f0f4ff;
+    text-decoration: none;
+    transition: background .2s, color .2s;
+}
+.job-link:hover { background: #4A6CF7; color: #fff; }
+
+.job-empty {
+    text-align: center;
+    padding: 70px 20px;
+    color: #99a0ac;
+    font-size: 15px;
+}
+.job-empty .empty-icon { font-size: 46px; display: block; margin-bottom: 14px; }
+.search-tip { margin: 6px 0 0; color: #666; font-size: 14px; }
+
+@media (max-width: 900px) {
+    .job-card { width: 100%; }
+}
+@media (max-width: 480px) {
+    .job-card { padding: 16px 16px; }
+    .job-title { font-size: 16px; }
+    .job-salary { font-size: 16px; }
+}
+</style>
+<link rel="stylesheet" href="/template/default/css/demo.css">
+</head>
+<body>
+
+{include:header.html}
+
+<!-- ===== 面包屑导航 ===== -->
+<div class="breadcrumb-wrap">
+    <div class="container">
+        <div class="breadcrumb">
+            {raw:breadcrumb}
+        </div>
+    </div>
+</div>
+
+<!-- ===== 招聘列表页 ===== -->
+<div class="main">
+    <div class="container">
+        <div class="content job-list-wrap">
+            <div class="section">
+                <div class="section-header">
+                    <h2>{if $category_name}{var:category_name}{else}{var:model.title}{/if}</h2>
+                </div>
+
+                {if $keyword}
+                <div class="search-tip">搜索「{var:keyword}」，共 {var:total} 条结果</div>
+                {else}
+                <div class="job-count-tip">共 {var:total} 个招聘岗位</div>
+                {/if}
+
+                {if $total}
+                <div class="job-grid">
+                    {qbcms:contentlist name="auto" page="true"}
+                    <div class="job-card">
+                        <div class="job-card-head">
+                            <h3 class="job-title"><a href="[field:url]">[field:title]</a></h3>
+                            <div class="job-badges">
+                                <span class="job-badge badge-top" data-on="[field:is_top]">置顶</span>
+                                <span class="job-badge badge-recommend" data-on="[field:is_recommend]">推荐</span>
+                            </div>
+                        </div>
+
+                        <div class="job-salary" data-salary="[field:salary]">
+                            [field:salary]<span class="salary-sub">/ 月</span>
+                        </div>
+
+                        <div class="job-meta">
+                            <span class="chip chip-dept" data-dept="[field:dept]">[field:dept]</span>
+                            <span class="chip" data-addr="[field:work_addr]">[field:work_addr]</span>
+                            <span class="chip" data-edu="[field:education]">[field:education]</span>
+                            <span class="chip" data-exp="[field:experience]">[field:experience]</span>
+                            <span class="chip" data-num="[field:recruit_num]">招聘 [field:recruit_num] 人</span>
+                        </div>
+
+                        <p class="job-desc">[field:summary length=80]</p>
+
+                        <div class="job-foot">
+                            <span class="deadline" data-end="[field:end_time]">报名截止 [field:end_time]</span>
+                            <a class="job-link" href="[field:url]">查看详情 &rarr;</a>
+                        </div>
+                    </div>
+                    {/qbcms:contentlist}
+                </div>
+
+                <!-- 分页（由 ContentController::index() 注入） -->
+                <div class="pagination">
+                    {raw:pagination}
+                </div>
+                {else}
+                <div class="job-empty">
+                    <span class="empty-icon">&#128188;</span>
+                    暂无招聘岗位，欢迎关注后续公告
+                </div>
+                {/if}
+            </div>
+        </div>
+    </div>
+</div>
+
+{include:footer.html}
+
+<script>
+// 招聘列表：空值兜底 / 角标 / 截止日期高亮
+(function () {
+    function blank(v) { return !v || v.trim() === '' || v.trim() === 'null'; }
+
+    document.querySelectorAll('.job-card').forEach(function (card) {
+        // 推荐 / 置顶角标
+        card.querySelectorAll('.job-badge').forEach(function (b) {
+            if ((b.getAttribute('data-on') || '').trim() === '1') { b.classList.add('on'); }
+        });
+
+        // 薪资为空 → 面议
+        var salary = card.querySelector('.job-salary');
+        if (salary) {
+            var s = (salary.getAttribute('data-salary') || '').trim();
+            if (blank(s)) {
+                salary.innerHTML = '面议';
+            } else if (!/月/.test(s)) {
+                salary.innerHTML = s + '<span class="salary-sub">/ 月</span>';
+            } else {
+                salary.textContent = s;
+            }
+        }
+
+        // 元信息空值隐藏
+        card.querySelectorAll('.job-meta .chip').forEach(function (chip) {
+            var v = (chip.getAttribute('data-dept') || chip.getAttribute('data-addr') || chip.getAttribute('data-edu') || chip.getAttribute('data-exp') || '').trim();
+            if (chip.hasAttribute('data-num')) {
+                var n = parseInt(chip.getAttribute('data-num'), 10);
+                if (isNaN(n) || n <= 0) { chip.style.display = 'none'; }
+            } else if (blank(v)) {
+                chip.style.display = 'none';
+            }
+        });
+
+        // 截止日期：已过期 / 7 天内高亮
+        var dl = card.querySelector('.deadline');
+        if (dl) {
+            var end = (dl.getAttribute('data-end') || '').trim();
+            if (blank(end)) {
+                dl.style.display = 'none';
+            } else {
+                var endDate = new Date(end.replace(/-/g, '/'));
+                var now = new Date();
+                var days = Math.ceil((endDate - now) / 86400000);
+                if (!isNaN(days)) {
+                    if (days < 0) { dl.textContent = '报名已截止'; dl.classList.add('soon'); }
+                    else if (days <= 7) { dl.classList.add('soon'); }
+                }
+            }
+        }
+    });
+})();
+</script>
+
+</body>
+</html>

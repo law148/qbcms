@@ -1,0 +1,746 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{var:title} - {qbcms:site_name}</title>
+<meta name="keywords" content="{var:item.tags}">
+<meta name="description" content="{var:item.summary}">
+<meta property="og:type" content="article">
+<meta property="og:title" content="{var:title}">
+<meta property="og:description" content="{var:item.summary}">
+<link rel="canonical" href="{qbcms:page_url}">
+{raw:breadcrumb_schema}
+<link rel="icon" type="image/x-icon" href="/favicon.ico">
+<link rel="stylesheet" href="/template/default/css/style.css">
+<link rel="stylesheet" href="/static/detail/detail.css">
+<link rel="stylesheet" href="/static/detail/model-detail.css">
+<style>
+/* ===== 案例详情页 ===== */
+.case-detail { padding: 4px 0 20px; }
+
+.case-hero {
+    display: flex;
+    gap: 26px;
+    background: #fff;
+    border: 1px solid #eceef2;
+    border-radius: 12px;
+    padding: 22px;
+    margin: 14px 0 22px;
+}
+.case-hero-media { width: 46%; flex: 0 0 46%; }
+.case-hero-figure {
+    position: relative;
+    width: 100%;
+    height: 300px;
+    background: linear-gradient(135deg, #eef2ff 0%, #f7f9ff 60%, #eef7f4 100%);
+    border-radius: 10px;
+    overflow: hidden;
+}
+.case-hero-figure img { width: 100%; height: 100%; object-fit: cover; object-position: top center; }
+.case-mock {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+    box-sizing: border-box;
+}
+.case-mock-win {
+    width: 100%;
+    max-width: 420px;
+    background: #fff;
+    border-radius: 10px;
+    box-shadow: 0 10px 26px rgba(43, 47, 54, 0.12);
+    overflow: hidden;
+}
+.case-mock-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 9px 12px;
+    background: #f5f7fa;
+    border-bottom: 1px solid #eceef2;
+}
+.case-mock-dot { width: 8px; height: 8px; border-radius: 50%; background: #dfe3ea; }
+.case-mock-url {
+    flex: 1;
+    margin-left: 6px;
+    padding: 3px 10px;
+    font-size: 11px;
+    color: #8b93a1;
+    background: #fff;
+    border: 1px solid #eceef2;
+    border-radius: 10px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.case-mock-body { padding: 22px 20px 26px; text-align: center; }
+.case-mock-mono {
+    width: 46px; height: 46px;
+    margin: 0 auto 12px;
+    font-size: 20px; font-weight: 700; line-height: 46px;
+    color: #fff; background: #4A6CF7; border-radius: 12px;
+}
+.case-mock-name { font-size: 15px; font-weight: 600; color: #2b2f36; margin-bottom: 6px; }
+.case-mock-desc { font-size: 12px; color: #99a0ac; }
+.case-mock-lines { margin-top: 14px; }
+.case-mock-line { height: 7px; margin: 7px auto 0; background: #f0f2f6; border-radius: 4px; }
+.case-mock-line:nth-child(1) { width: 82%; }
+.case-mock-line:nth-child(2) { width: 64%; }
+.case-mock-line:nth-child(3) { width: 74%; }
+
+.case-thumbs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.case-thumbs .shot {
+    width: 68px; height: 48px;
+    border-radius: 6px;
+    overflow: hidden;
+    border: 1px solid #eceef2;
+    cursor: zoom-in;
+    background: #f5f7fa;
+}
+.case-thumbs .shot img { width: 100%; height: 100%; object-fit: cover; object-position: top center; }
+
+.case-hero-info { flex: 1; min-width: 0; }
+.case-hero-info h1 { font-size: 26px; line-height: 1.45; color: #2b2f36; margin: 2px 0 12px; }
+
+.case-badges { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.case-badges .badge {
+    font-size: 12px;
+    padding: 3px 10px;
+    border-radius: 4px;
+    color: #4A6CF7;
+    background: #f0f4ff;
+}
+.case-badges .badge.ghost { color: #7a8190; background: #f5f7fa; }
+.case-badges .badge.top { color: #b25a00; background: #fff4e6; }
+
+.case-facts { width: 100%; border-collapse: collapse; font-size: 13px; }
+.case-facts th {
+    width: 92px;
+    padding: 9px 0;
+    text-align: left;
+    color: #99a0ac;
+    font-weight: 400;
+    vertical-align: top;
+}
+.case-facts td { padding: 9px 0; color: #3d434e; word-break: break-all; }
+.case-facts tr + tr { border-top: 1px dashed #f2f4f7; }
+.case-facts td .mono { font-family: Consolas, Monaco, monospace; color: #4A6CF7; }
+.case-facts td a.visit { color: #4A6CF7; text-decoration: none; }
+.case-facts td a.visit:hover { text-decoration: underline; }
+.case-facts td .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.case-facts td .chips span {
+    font-size: 12px; color: #6b7280; background: #f5f7fa;
+    border-radius: 4px; padding: 2px 8px;
+}
+
+.case-kpi {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    margin: 0 0 22px;
+}
+.case-kpi .kpi-item {
+    flex: 1 1 calc(25% - 11px);
+    min-width: 150px;
+    background: #fff;
+    border: 1px solid #eceef2;
+    border-radius: 10px;
+    padding: 16px 18px;
+}
+.case-kpi .kpi-value {
+    font-size: 24px;
+    font-weight: 700;
+    color: #4A6CF7;
+    line-height: 1.2;
+}
+.case-kpi .kpi-label { font-size: 13px; color: #5b6270; margin-top: 6px; }
+.case-kpi .kpi-note { font-size: 12px; color: #99a0ac; margin-top: 4px; }
+
+.case-lead {
+    background: #fff;
+    border: 1px solid #eceef2;
+    border-left: 4px solid #4A6CF7;
+    border-radius: 8px;
+    padding: 18px 22px;
+    margin-bottom: 22px;
+    color: #4a5058;
+    font-size: 14px;
+    line-height: 1.85;
+}
+
+.case-section { background: #fff; border: 1px solid #eceef2; border-radius: 12px; padding: 22px 24px; margin-bottom: 18px; }
+.case-section .section-header { margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid #f2f4f7; }
+.case-section .section-header h2 { font-size: 17px; color: #2b2f36; margin: 0; }
+.case-section .section-header h2::before {
+    content: "";
+    display: inline-block;
+    width: 3px; height: 14px;
+    margin-right: 8px;
+    vertical-align: -2px;
+    background: #4A6CF7;
+    border-radius: 2px;
+}
+.case-rich { font-size: 14px; line-height: 1.9; color: #4a5058; }
+.case-rich img { max-width: 100%; height: auto; border-radius: 8px; }
+.case-rich p { margin: 0 0 10px; }
+.case-rich ul, .case-rich ol { padding-left: 22px; margin: 0 0 10px; }
+
+.case-shots { display: flex; flex-wrap: wrap; gap: 12px; }
+.case-shots .shot {
+    width: calc(33.333% - 8px);
+    border: 1px solid #eceef2;
+    border-radius: 8px;
+    overflow: hidden;
+    cursor: zoom-in;
+    background: #f5f7fa;
+}
+.case-shots .shot img { width: 100%; height: 150px; object-fit: cover; object-position: top center; display: block; }
+
+.case-quote {
+    background: #fbfcff;
+    border: 1px solid #eef2fb;
+    border-radius: 12px;
+    padding: 22px 26px;
+    margin-bottom: 18px;
+    color: #4a5058;
+    font-size: 14px;
+    line-height: 1.9;
+    white-space: pre-line;
+}
+.case-quote::before {
+    content: "\201C";
+    display: block;
+    font-size: 34px;
+    line-height: 1;
+    color: #c9d6ff;
+    margin-bottom: 4px;
+}
+.case-quote .quote-by { margin-top: 10px; color: #99a0ac; font-size: 13px; text-align: right; }
+
+.case-nav {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    background: #fff;
+    border: 1px solid #eceef2;
+    border-radius: 10px;
+    padding: 14px 20px;
+    font-size: 13px;
+    color: #7a8190;
+    margin-bottom: 18px;
+}
+.case-nav a { color: #4A6CF7; text-decoration: none; }
+.case-nav a:hover { text-decoration: underline; }
+.case-nav .no-link { color: #b0b6c1; }
+
+.case-related { margin-top: 6px; }
+.case-related-grid { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 12px; }
+.case-related-card {
+    width: calc(33.333% - 10px);
+    background: #fff;
+    border: 1px solid #eceef2;
+    border-radius: 10px;
+    padding: 14px 16px;
+}
+.case-related-card .rel-title { font-size: 14px; color: #2b2f36; margin: 0 0 6px; }
+.case-related-card .rel-title a { color: inherit; text-decoration: none; }
+.case-related-card .rel-title a:hover { color: #4A6CF7; }
+.case-related-card .rel-meta { font-size: 12px; color: #99a0ac; }
+
+/* 图片查看器 */
+.case-viewer {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    background: rgba(12, 15, 22, 0.86);
+    padding: 30px;
+}
+.case-viewer.open { display: flex; }
+.case-viewer img { max-width: 92vw; max-height: 88vh; border-radius: 8px; box-shadow: 0 20px 60px rgba(0,0,0,0.4); }
+.case-viewer .viewer-close {
+    position: absolute;
+    top: 18px; right: 24px;
+    width: 38px; height: 38px;
+    line-height: 36px;
+    text-align: center;
+    font-size: 22px;
+    color: #fff;
+    border: 1px solid rgba(255,255,255,0.35);
+    border-radius: 50%;
+    cursor: pointer;
+}
+.case-viewer .viewer-hint { position: absolute; bottom: 18px; font-size: 12px; color: rgba(255,255,255,0.7); }
+
+@media (max-width: 900px) {
+    .case-hero { flex-direction: column; }
+    .case-hero-media { width: 100%; flex: 1 1 auto; }
+    .case-hero-figure { height: 220px; }
+    .case-shots .shot { width: calc(50% - 6px); }
+    .case-related-card { width: 100%; }
+    .case-kpi .kpi-item { flex: 1 1 calc(50% - 7px); }
+}
+</style>
+<link rel="stylesheet" href="/template/default/css/demo.css">
+</head>
+<body>
+
+{include:header.html}
+
+<!-- ===== 面包屑导航 ===== -->
+<div class="breadcrumb-wrap">
+    <div class="container">
+        <div class="breadcrumb">
+            {raw:breadcrumb}
+        </div>
+    </div>
+</div>
+
+<!-- ===== 案例详情页 ===== -->
+<div class="main">
+    <div class="container">
+        <div class="content case-detail" id="caseDetail"
+             data-title="{var:title}"
+             data-client="{var:item.client}"
+             data-domain="{var:item.domain}"
+             data-thumb="{var:item.thumb}"
+             data-metrics="{var:item.metrics}">
+
+            <!-- 图集字段（images）在库里是 JSON 数组，放在 JSON 脚本块里解析，
+                 避免 JSON 的引号与转义斜杠破坏 HTML 属性 -->
+            <script type="application/json" id="caseGalleryData">{raw:item.gallery}</script>
+
+            <!-- 主体：左图 / 右信息 -->
+            <div class="case-hero">
+                <div class="case-hero-media">
+                    <div class="case-hero-figure" id="caseHeroFigure">
+                        <img src="{var:item.thumb}" alt="{var:title}" onerror="caseHeroFallback(this)">
+                    </div>
+                    <div class="case-thumbs" id="caseHeroThumbs"></div>
+                </div>
+
+                <div class="case-hero-info">
+                    <h1>{var:title}</h1>
+
+                    <div class="case-badges">
+                        <span class="badge">{var:item.industry}</span>
+                        <span class="badge ghost" data-top="{var:item.is_top}">置顶</span>
+                        <span class="badge ghost" data-recommend="{var:item.is_recommend}">推荐</span>
+                    </div>
+
+                    <table class="case-facts">
+                        <tbody>
+                            <tr>
+                                <th>客户名称</th>
+                                <td>{var:item.client}</td>
+                            </tr>
+                            <tr>
+                                <th>网站域名</th>
+                                <td><span class="mono">{var:item.domain}</span></td>
+                            </tr>
+                            <tr>
+                                <th>访问地址</th>
+                                <td data-site-url="{var:item.site_url}">
+                                    <a class="visit" href="{var:item.site_url}" target="_blank" rel="noopener">{var:item.site_url}</a>
+                                </td>
+                            </tr>
+                            <tr>
+                                <th>服务内容</th>
+                                <td><div class="chips" data-service="{var:item.service_type}"></div></td>
+                            </tr>
+                            <tr>
+                                <th>技术方案</th>
+                                <td>{var:item.tech_stack}</td>
+                            </tr>
+                            <tr>
+                                <th>上线时间</th>
+                                <td data-project-date>{var:item.project_date}</td>
+                            </tr>
+                            <tr>
+                                <th>项目周期</th>
+                                <td data-duration>{var:item.duration}</td>
+                            </tr>
+                            <tr>
+                                <th>案例标签</th>
+                                <td><div class="chips" data-tags="{var:item.tags}"></div></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- 关键数据 -->
+            <div class="case-kpi" id="caseKpi"></div>
+
+            <!-- 案例简介 -->
+            <div class="case-lead">{var:item.summary}</div>
+
+            <!-- 项目背景 -->
+            <div class="case-section" data-section="background">
+                <div class="section-header"><h2>项目背景</h2></div>
+                <div class="case-rich">{raw:item.background}</div>
+            </div>
+
+            <!-- 解决方案 -->
+            <div class="case-section" data-section="solution">
+                <div class="section-header"><h2>解决方案</h2></div>
+                <div class="case-rich">{raw:item.solution}</div>
+            </div>
+
+            <!-- 交付成果 -->
+            <div class="case-section" data-section="outcome">
+                <div class="section-header"><h2>交付成果</h2></div>
+                <div class="case-rich">{raw:item.outcome}</div>
+            </div>
+
+            <!-- 页面截图 -->
+            <div class="case-section" data-section="shots">
+                <div class="section-header"><h2>页面截图</h2></div>
+                <div class="case-shots" id="caseShots"></div>
+            </div>
+
+            <!-- 客户评价 -->
+            <div class="case-quote" data-section="testimonial">
+                <div>{var:item.testimonial}</div>
+                <div class="quote-by">—— {var:item.client}</div>
+            </div>
+
+            <!-- 上一篇 / 下一篇 -->
+            <div class="case-nav">
+                <div>
+                    {if $prev_url}
+                    <span>上一个案例：</span><a href="{var:prev_url}">{var:prev_title}</a>
+                    {else}
+                    <span class="no-link">上一个案例：没有了</span>
+                    {/if}
+                </div>
+                <div>
+                    {if $next_url}
+                    <span>下一个案例：</span><a href="{var:next_url}">{var:next_title}</a>
+                    {else}
+                    <span class="no-link">下一个案例：没有了</span>
+                    {/if}
+                </div>
+            </div>
+
+            <!-- 相关案例 -->
+            <div class="case-related">
+                <div class="section-header"><h2>相关案例</h2></div>
+                <div class="case-related-grid">
+                    {qbcms:contentlist name="auto" num="3"}
+                    <div class="case-related-card" data-card-id="[field:id]">
+                        <div class="rel-title"><a href="[field:url]">[field:title]</a></div>
+                        <div class="rel-meta">[field:client] · [field:domain] · [field:project_date]</div>
+                    </div>
+                    {/qbcms:contentlist}
+                </div>
+
+            <!-- 点赞 / 收藏 / 分享（多态互动：target=model） -->
+            <div class="article-actions" id="articleActions"
+                 data-article-id="{var:id}"
+                 data-target="model"
+                 data-model="{var:model.name}">
+                <div class="action-btn like-btn" id="likeBtn" onclick="articleLike()">
+                    <span class="action-icon">&#128077;</span>
+                    <span class="action-label" id="likeLabel">点赞</span>
+                    <span class="action-count" id="likeCount">0</span>
+                </div>
+                <div class="action-btn favorite-btn" id="favBtn" onclick="articleFavorite()">
+                    <span class="action-icon" id="favIcon">&#9734;</span>
+                    <span class="action-label" id="favLabel">收藏</span>
+                    <span class="action-count" id="favCount">0</span>
+                </div>
+                <div class="action-btn share-btn" onclick="articleShare()">
+                    <span class="action-icon">&#128279;</span>
+                    <span class="action-label">分享</span>
+                </div>
+            </div>
+
+            <!-- 评论区：模型开启「允许评论」时才渲染 -->
+            {if $comment_enabled}
+            <div class="comment-section">
+                <div class="section-header"><h2>评论</h2></div>
+                <div id="commentList"></div>
+                {if $comment_can_post}
+                <form id="commentForm" class="comment-form" method="post" action="/index.php?c=Article&a=comment">
+                    <input type="hidden" name="id" value="{var:id}">
+                    <input type="hidden" name="target" value="model">
+                    <input type="hidden" name="name" value="{var:model.name}">
+                    <div class="comment-field">
+                        <input type="text" name="author" class="input-text" placeholder="昵称" maxlength="30" required value="{var:comment_author}"{if $comment_author_readonly} readonly{/if}>
+                    </div>
+                    <div class="comment-field">
+                        <input type="email" name="email" class="input-text" placeholder="邮箱（不公开）" maxlength="60" value="{var:comment_email}"{if $comment_author_readonly} readonly{/if}>
+                    </div>
+                    <div class="comment-field">
+                        <textarea name="content" class="input-textarea" placeholder="说点什么……" required></textarea>
+                    </div>
+                    {if $captcha_comment}
+                    <div class="comment-field comment-captcha">
+                        <input type="text" name="captcha" class="input-text" placeholder="验证码" maxlength="4">
+                        <img src="/captcha.php?name=comment" alt="验证码" id="commentCaptcha" onclick="refreshCaptcha()">
+                    </div>
+                    {/if}
+                    <button type="submit" class="btn-submit">发表评论</button>
+                </form>
+                {else}
+                <div class="comment-login-tip">本条内容仅登录会员可评论，请先 <a href="/member/login">登录</a></div>
+                {/if}
+            </div>
+            {/if}
+            </div>
+        </div>
+    </div>
+</div>
+
+{include:footer.html}
+
+<script src="/static/detail/detail.js"></script>
+
+<!-- 图片查看器 -->
+<div class="case-viewer" id="caseViewer">
+    <span class="viewer-close" id="caseViewerClose">&times;</span>
+    <img src="" alt="页面截图">
+    <div class="viewer-hint">点击任意处或按 ESC 关闭</div>
+</div>
+
+<script>
+(function () {
+    var root = document.getElementById('caseDetail');
+    if (!root) { return; }
+
+    var title   = root.getAttribute('data-title') || '';
+    var client  = root.getAttribute('data-client') || '';
+    var domain  = root.getAttribute('data-domain') || '';
+    var thumb   = (root.getAttribute('data-thumb') || '').trim();
+    var metrics = root.getAttribute('data-metrics') || '';
+
+    // 图集 / 多选字段：优先按 JSON 数组解析，老数据或纯文本时按逗号拆分
+    function splitList(raw) {
+        raw = (raw || '').trim();
+        if (raw === '') { return []; }
+        if (raw.charAt(0) === '[' || raw.charAt(0) === '{') {
+            try {
+                var parsed = JSON.parse(raw);
+                if (Array.isArray(parsed)) {
+                    return parsed.map(function (x) { return String(x).trim(); })
+                        .filter(function (x) { return x !== ''; });
+                }
+            } catch (err) { /* 解析失败则走下面的逗号拆分 */ }
+        }
+        var out = [];
+        raw.split(/[,，\n]/).forEach(function (one) {
+            one = one.trim().replace(/^["'\[]+/, '').replace(/["'\]]+$/, '');
+            if (one !== '' && out.indexOf(one) < 0) { out.push(one); }
+        });
+        return out;
+    }
+    function readGallery() {
+        var box = document.getElementById('caseGalleryData');
+        if (!box) { return []; }
+        return splitList(box.textContent);
+    }
+
+    // ---- 封面缺图：用真实排版画「站点预览窗」，不伪造截图 ----
+    window.caseHeroFallback = function (img) {
+        var box = img.parentNode;
+        if (!box || box.querySelector('.case-mock')) { return; }
+        var mono = client.replace(/[^\u4e00-\u9fa5A-Za-z0-9]/g, '').substr(0, 2);
+        var wrap = document.createElement('div');
+        wrap.className = 'case-mock';
+        wrap.innerHTML = ''
+            + '<div class="case-mock-win">'
+            +   '<div class="case-mock-bar">'
+            +     '<span class="case-mock-dot"></span><span class="case-mock-dot"></span><span class="case-mock-dot"></span>'
+            +     '<span class="case-mock-url"></span>'
+            +   '</div>'
+            +   '<div class="case-mock-body">'
+            +     '<div class="case-mock-mono"></div>'
+            +     '<div class="case-mock-name"></div>'
+            +     '<div class="case-mock-desc">网站案例 · 已上线</div>'
+            +     '<div class="case-mock-lines"><div class="case-mock-line"></div><div class="case-mock-line"></div><div class="case-mock-line"></div></div>'
+            +   '</div>'
+            + '</div>';
+        wrap.querySelector('.case-mock-url').textContent = domain;
+        wrap.querySelector('.case-mock-mono').textContent = mono;
+        wrap.querySelector('.case-mock-name').textContent = client;
+        box.removeChild(img);
+        box.appendChild(wrap);
+    };
+
+    if (thumb === '') {
+        var heroImg = root.querySelector('#caseHeroFigure img');
+        if (heroImg) { window.caseHeroFallback(heroImg); }
+    }
+
+    // ---- 服务内容 / 案例标签：checkbox 多值拆成标签 ----
+    function renderChips(selector, attr) {
+        var box = root.querySelector(selector);
+        if (!box) { return; }
+        splitList(box.getAttribute(attr)).forEach(function (one) {
+            var chip = document.createElement('span');
+            chip.textContent = one;
+            box.appendChild(chip);
+        });
+        if (box.children.length === 0) {
+            var row = box.closest('tr');
+            if (row) { row.style.display = 'none'; }
+            else { box.style.display = 'none'; }
+        }
+    }
+    renderChips('.chips[data-service]', 'data-service');
+    renderChips('.chips[data-tags]', 'data-tags');
+
+    // ---- 空字段整块隐藏（后台没填就不占版面）----
+    var urlCell = root.querySelector('[data-site-url]');
+    if (urlCell && (urlCell.getAttribute('data-site-url') || '').trim() === '') {
+        urlCell.closest('tr').style.display = 'none';
+    }
+    [['[data-project-date]'], ['[data-duration]']].forEach(function (sel) {
+        var td = root.querySelector(sel[0]);
+        if (td && td.textContent.trim() === '') { td.closest('tr').style.display = 'none'; }
+    });
+    root.querySelectorAll('.case-section').forEach(function (sec) {
+        var body = sec.querySelector('.case-rich') || sec.querySelector('.case-shots');
+        if (!body) { return; }
+        var kind = sec.getAttribute('data-section');
+        if (kind === 'shots') { return; }   // 截图区由图集渲染后判定
+        if (body.textContent.trim() === '' && !body.querySelector('img')) {
+            sec.style.display = 'none';
+        }
+    });
+    var quote = root.querySelector('[data-section="testimonial"]');
+    if (quote && quote.querySelector('div').textContent.trim() === '') {
+        quote.style.display = 'none';
+    }
+
+    // ---- 置顶 / 推荐角标只在该标记为 1 时显示 ----
+    root.querySelectorAll('.badge[data-top], .badge[data-recommend]').forEach(function (b) {
+        var flag = b.getAttribute('data-recommend') !== null
+            ? b.getAttribute('data-recommend')
+            : b.getAttribute('data-top');
+        b.style.display = (flag === '1') ? '' : 'none';
+    });
+
+    // ---- 关键数据：每行「指标｜数值｜说明」，用｜或|分隔 ----
+    var kpiBox = document.getElementById('caseKpi');
+    var kpiCount = 0;
+    if (kpiBox && metrics.trim() !== '') {
+        metrics.split(/\n/).forEach(function (line) {
+            line = line.trim();
+            if (line === '') { return; }
+            var parts = line.split(/[｜|]/).map(function (s) { return s.trim(); });
+            var label = parts[0] || '';
+            var value = parts[1] || '';
+            var note  = parts[2] || '';
+            if (label === '' && value === '') { return; }
+
+            var item = document.createElement('div');
+            item.className = 'kpi-item';
+            var v = document.createElement('div');
+            v.className = 'kpi-value';
+            v.textContent = value || '—';
+            var l = document.createElement('div');
+            l.className = 'kpi-label';
+            l.textContent = label;
+            item.appendChild(v);
+            item.appendChild(l);
+            if (note !== '') {
+                var n = document.createElement('div');
+                n.className = 'kpi-note';
+                n.textContent = note;
+                item.appendChild(n);
+            }
+            kpiBox.appendChild(item);
+            kpiCount++;
+        });
+    }
+    if (kpiCount === 0 && kpiBox) { kpiBox.style.display = 'none'; }
+
+    // ---- 页面截图：主图缩略 + 大图网格 + 灯箱查看 ----
+    var gallery = readGallery();
+    var viewer   = document.getElementById('caseViewer');
+    var viewerImg = viewer ? viewer.querySelector('img') : null;
+
+    function openViewer(src) {
+        if (!viewer || !viewerImg || !src) { return; }
+        viewerImg.src = src;
+        viewer.classList.add('open');
+        document.body.style.overflow = 'hidden';
+    }
+    function closeViewer() {
+        if (!viewer) { return; }
+        viewer.classList.remove('open');
+        viewerImg.src = '';
+        document.body.style.overflow = '';
+    }
+    if (viewer) {
+        viewer.addEventListener('click', closeViewer);
+        var closeBtn = document.getElementById('caseViewerClose');
+        if (closeBtn) { closeBtn.addEventListener('click', closeViewer); }
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' || e.keyCode === 27) { closeViewer(); }
+        });
+    }
+
+    // 封面下方缩略图（最多 4 张）
+    var thumbBox = document.getElementById('caseHeroThumbs');
+    if (thumbBox && gallery.length > 0) {
+        gallery.slice(0, 4).forEach(function (src) {
+            var a = document.createElement('div');
+            a.className = 'shot';
+            var im = document.createElement('img');
+            im.src = src;
+            im.alt = title + ' 页面截图';
+            a.appendChild(im);
+            a.addEventListener('click', function () { openViewer(src); });
+            thumbBox.appendChild(a);
+        });
+    }
+
+    // 截图区块
+    var shotsBox = document.getElementById('caseShots');
+    var shotsSection = root.querySelector('[data-section="shots"]');
+    if (shotsBox && gallery.length > 0) {
+        gallery.forEach(function (src) {
+            var a = document.createElement('div');
+            a.className = 'shot';
+            var im = document.createElement('img');
+            im.src = src;
+            im.alt = title + ' 页面截图';
+            a.appendChild(im);
+            a.addEventListener('click', function () { openViewer(src); });
+            shotsBox.appendChild(a);
+        });
+    } else if (shotsSection) {
+        shotsSection.style.display = 'none';
+    }
+
+    // ---- 相关案例：剔除当前这条（同模型列表按 id 比对，不能比 URL 前缀）----
+    var currentId = '{var:id}';
+    document.querySelectorAll('.case-related-card').forEach(function (card) {
+        if ((card.getAttribute('data-card-id') || '') === currentId) {
+            card.style.display = 'none';
+        }
+    });
+    var relGrid = root.querySelector('.case-related-grid');
+    var relSection = root.querySelector('.case-related');
+    if (relGrid && relSection) {
+        var visible = 0;
+        relGrid.querySelectorAll('.case-related-card').forEach(function (c) {
+            if (c.style.display !== 'none') { visible++; }
+        });
+        // 只有当前这一条案例时，相关推荐整块不渲染，避免空标题
+        if (visible === 0) { relSection.style.display = 'none'; }
+    }
+})();
+</script>
+
+</body>
+</html>

@@ -16,9 +16,10 @@ class ArticleModel extends Model
      * @param int $pageSize 每页条数
      * @param int $cid 栏目筛选
      * @param string $keyword 标题关键词（SQL 层模糊匹配，避免分页后过滤漏掉非首页数据）
+     * @param int $topicId 专题筛选（0 = 全部专题）
      * @return array [list, total, totalPages]
      */
-    public function getListWithCategory($page = 1, $pageSize = 15, $cid = 0, $keyword = '') {
+    public function getListWithCategory($page = 1, $pageSize = 15, $cid = 0, $keyword = '', $topicId = 0) {
         $where = '1=1';
         $params = [];
 
@@ -31,17 +32,25 @@ class ArticleModel extends Model
             $params = $ids;
         }
 
-        if ($keyword !== '' && $keyword !== null) {
+if ($keyword !== '' && $keyword !== null) {
             $where .= " AND a.title LIKE ?";
             $params[] = '%' . $keyword . '%';
         }
 
+        // 专题筛选：专题管理页「专题文章」入口按专题查看/管理文章
+        if ((int)$topicId > 0) {
+            $where .= " AND a.topic_id = ?";
+            $params[] = (int)$topicId;
+        }
+
         $table = $this->db->table('articles');
         $catTable = $this->db->table('categories');
+        $topicTable = $this->db->table('topics');
 
-        $sql = "SELECT a.*, c.name as category_name 
+        $sql = "SELECT a.*, c.name as category_name, t.title as topic_title
                 FROM {$table} a 
                 LEFT JOIN {$catTable} c ON a.category_id = c.id 
+                LEFT JOIN {$topicTable} t ON a.topic_id = t.id
                 WHERE {$where} 
                 ORDER BY a.is_top DESC, a.sort_order ASC, a.id DESC";
 

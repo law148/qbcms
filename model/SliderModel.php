@@ -196,7 +196,9 @@ class SliderModel extends Model
                 'id'    => 'a_' . $row['id'],
                 'title' => $row['title'],
                 'image' => $row['image'],
-                'link'  => url('Article', 'detail', ['id' => $row['id']]),
+                // 文章详情规范地址为 /{栏目别名}/{id}.html（前台 Router 经栏目别名映射到 Article@index）；
+                // article_url() 按文章所属栏目自动生成，旧地址 /article-{id}.html 由 Router 301 兼容
+                'link'  => article_url($row['id']),
             ];
         }
         return $items;

@@ -67,12 +67,13 @@ class AdminRoleModel extends Model
      * key = 控制器名（小写），value = 显示名称
      * 新增后台功能时，在此处添加对应权限点即可
      */
-    public static function getPermissionMap() {
+    public static function basePermissionMap() {
         $map = [
             'dashboard'          => '控制台',
             'settings'           => '网站设置',
             'category'           => '栏目管理',
             'article'            => '文章管理',
+            'content_model'      => '内容模型',
             'topic'              => '专题管理',
             'comment'            => '评论管理',
             'guestbook'          => '留言管理',
@@ -80,7 +81,17 @@ class AdminRoleModel extends Model
             'member'             => '会员管理',
             'member_role'        => '会员角色管理',
             'contribution'       => '投稿审核',
+            'business'           => '业务审核',
+            'business_type'      => '业务类型',
+'business_form'      => '表单管理',
+'business_trade'     => '交易记录',
+            // 办理环节：独立权限键（不与 business_ 前缀重叠，避免只授予环节配置时顺带获得业务办理权限）
+            'stage_def'          => '办理环节',
+            // 附件汇总：独立权限键（不与 business 前缀重叠，避免只授予附件汇总时顺带获得业务办理权限）
+            'attachment'         => '附件汇总',
+            'payment'            => '支付订单',
             'admin_role'         => '管理角色',
+            'permission_defs'    => '权限点管理',
             'admin_account'      => '管理员账号',
             'recycle'            => '回收站',
             'log'                => '日志管理',
@@ -102,6 +113,7 @@ class AdminRoleModel extends Model
             'tag_guide'          => '模板标签手册',
             'tag_generator'      => '标签生成器',
             'custom_tag'         => '自定义标签',
+            'api_app'            => '接口应用',
             'plugin'             => '应用中心（总览）',
             'plugin.install'     => '插件安装',
             'plugin.uninstall'   => '插件卸载',
@@ -111,7 +123,35 @@ class AdminRoleModel extends Model
         ];
         // 合并已安装插件声明的动态权限节点
         $dynamic = self::getDynamicPluginPermissions();
-        return array_merge($map, $dynamic);
+        // 合并已启用动态内容模型的权限节点（按模型粒度授权）
+        $modelPerms = self::getDynamicModelPermissions();
+        return array_merge($map, $dynamic, $modelPerms);
+    }
+
+    /**
+     * 权限点映射（授权页最终口径）
+     *
+     * 代码内默认为底，permission_defs 里运营改过的名称覆盖同名项；
+     * 注册表不可用时静默回退，不阻断授权页。
+     */
+    public static function getPermissionMap() {
+        $map = self::basePermissionMap();
+        try {
+            if (class_exists('\qbcms\Core\PermissionRegistry')) {
+                $reg = new \qbcms\Core\PermissionRegistry();
+                foreach ($reg->labels('admin') as $k => $v) {
+                    if ($k !== '' && $v !== '') {
+                        $map[$k] = $v;
+                    }
+                }
+                // 注册表停用的权限点必须从授权页移除，否则代码默认清单会把它又带回来
+                foreach ($reg->disabled('admin') as $k) {
+                    unset($map[$k]);
+                }
+            }
+        } catch (\Throwable $e) {
+        }
+        return $map;
     }
 
     /**
@@ -155,6 +195,31 @@ class AdminRoleModel extends Model
                     $result[$key] = $label;
                 }
             }
+        }
+        return $result;
+    }
+
+    /**
+     * 获取已启用动态内容模型的权限节点
+     * 为每个已启用的自定义模型（非系统内置）追加「{模型标题}管理」权限点，
+     * 用于把单个模型的内容管理权限按模型粒度授予角色。
+     * 权限键为 content_model_{模型名}，与控制器级权限的前缀匹配天然兼容。
+     * @return array [permKey => label]
+     */
+    public static function getDynamicModelPermissions() {
+        $result = [];
+        try {
+            $registry = \qbcms\Core\ModelRegistry::instance();
+            $models = $registry->all(true);
+        } catch (\Throwable $e) {
+            return $result;
+        }
+        foreach ($models as $name => $def) {
+            if (!empty($def['is_system'])) {
+                continue; // 系统内置模型已有独立权限点（article/page/topic），不重复登记
+            }
+            $title = isset($def['title']) && $def['title'] !== '' ? $def['title'] : $name;
+            $result['content_model_' . $name] = $title . '管理';
         }
         return $result;
     }

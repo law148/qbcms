@@ -7,18 +7,18 @@ use qbcms\Core\Controller;
  * 缓存管理控制器
  *
  * 功能：
- * - index:  缓存文件列表页（显示 tpl/ 下 .html 缓存，含大小、时间统计）
- * - clear:  清除全部模板缓存（Ajax/POST）
+ * - index:  缓存文件列表页（显示 tpl/ + slider/ + tag/ 缓存，含大小、时间统计）
+ * - clear:  清除全部前台页面缓存（Ajax/POST）
  */
 class CacheController extends Controller
 {
-    /** 模板缓存目录 */
+    /** 缓存根目录 */
     private $cacheDir;
 
     public function __construct() {
         parent::__construct();
         $this->checkAdminLogin();
-        $this->cacheDir = CACHE_PATH . '/tpl';
+        $this->cacheDir = CACHE_PATH;
     }
 
     /**
@@ -30,45 +30,43 @@ class CacheController extends Controller
             return;
         }
 
-        $files = [];
-        $totalSize = 0;
-        $totalCount = 0;
+// 缓存口径统一走 Controller::getCacheStats()（域清单唯一来源）：
+        // page = 页面输出/轮播/标签；meta = 模型注册表；static = 静态页面产物（仅概览）
+        $pageMeta = self::getCacheStats(['page', 'meta'], 200, false);
+        $static   = self::getCacheStats(['static'], 0, true);
 
-        if (is_dir($this->cacheDir)) {
-            $raw = glob($this->cacheDir . '/*.html');
-            if ($raw) {
-                foreach ($raw as $f) {
-                    if (!is_file($f)) continue;
-                    $size = filesize($f);
-                    $files[] = [
-                        'name' => basename($f),
-                        'path' => $f,
-                        'size' => $this->formatSize($size),
-                        'size_raw' => $size,
-                        'mtime' => date('Y-m-d H:i:s', filemtime($f)),
-                    ];
-                    $totalSize += $size;
-                    $totalCount++;
-                }
-            }
+        $files = [];
+        foreach ($pageMeta['files'] as $f) {
+            $files[] = [
+                'name'     => $f['name'],
+                'path'     => $f['path'],
+                'domain'   => $f['domain'],
+                'size'     => $this->formatSize($f['size']),
+                'size_raw' => $f['size'],
+                'mtime'    => date('Y-m-d H:i:s', $f['mtime']),
+            ];
         }
 
-        // 按修改时间倒序
-        usort($files, function ($a, $b) {
-            return filemtime($b['path']) - filemtime($a['path']);
-        });
+        $staticSummary = isset($static['domains']['static'])
+            ? $static['domains']['static']
+            : ['label' => '静态页面产物', 'count' => 0, 'size' => '0 B', 'total' => 0];
 
         $this->adminDisplay('cache_index', [
-            'files'      => $files,
-            'totalCount' => $totalCount,
-            'totalSize'  => $this->formatSize($totalSize),
-            'cacheDir'   => $this->cacheDir,
-            'admin'      => $this->getAdmin(),
+            'files'         => $files,
+            'totalCount'    => $pageMeta['count'],
+            'totalSize'     => $pageMeta['size'],
+            'domains'       => $pageMeta['domains'],
+            'staticSummary' => $staticSummary,
+            'cacheDir'      => $this->cacheDir,
+            'admin'         => $this->getAdmin(),
         ]);
     }
 
-    /**
-     * 清除全部模板缓存（POST / Ajax）
+/**
+     * 清除前台缓存（POST / Ajax）
+     *
+     * 默认清除 page（页面输出/轮播/标签）+ meta（模型注册表）；
+     * 传 include_static=1 时一并清空静态页面产物（会造成全站退回动态渲染，慎用）。
      */
 public function clear() {
         if (!$this->hasPermission('cache')) {
@@ -81,10 +79,12 @@ public function clear() {
             return;
         }
 
-        $cleared = $this->clearTplCache();
+        $includeStatic = !empty($_POST['include_static']);
+
+        $cleared = self::clearCacheDomains(['page', 'meta'], $includeStatic);
         $this->json([
             'success' => true,
-            'message' => '模板缓存已清除',
+            'message' => $includeStatic ? '缓存与静态产物已清除' : '缓存已清除',
             'cleared' => $cleared,
         ]);
     }

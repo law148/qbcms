@@ -5,7 +5,7 @@
        {raw:comment_option}  - 预渲染的评论搜索 option（或空）
 -->
 <div class="nav-search">
-    <form action="/search/" method="get" class="nav-search-form" onsubmit="return navSearchSubmit(this)">
+    <form action="{qbcms:search_url}" method="get" class="nav-search-form" onsubmit="return navSearchSubmit(this)">
         <input type="text" name="keyword" class="nav-search-input" placeholder="搜索..." />
         <select name="scope" class="nav-search-scope">
             <option value="all">搜全部</option>
@@ -22,8 +22,15 @@ function navSearchSubmit(form) {
     var kw = form.keyword.value.trim();
     if (!kw) { form.keyword.focus(); return false; }
     var scope = form.scope.value;
-    var url = '/search/' + encodeURIComponent(kw) + '/';
-    if (scope && scope !== 'all') url += encodeURIComponent(scope) + '/';
+    var __sBase = '{qbcms:search_url}';
+    var url;
+    if (__sBase.indexOf('index.php') >= 0) {
+        url = __sBase + '&keyword=' + encodeURIComponent(kw);
+        if (scope && scope !== 'all') url += '&scope=' + encodeURIComponent(scope);
+    } else {
+        url = __sBase + encodeURIComponent(kw) + '/';
+        if (scope && scope !== 'all') url += encodeURIComponent(scope) + '/';
+    }
     window.location.href = url;
     return false;
 }

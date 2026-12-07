@@ -20,6 +20,7 @@ $formColor = $isEdit ? '#faad14' : '#1a73e8';
 $nameVal   = $isEdit ? e($editItem['name']) : '';
 $sortVal    = $isEdit ? (int)$editItem['sort_order'] : '0';
 $statusVal  = $isEdit ? (int)$editItem['status'] : 1;
+$memberOnlyVal = $isEdit ? (int)($editItem['member_only'] ?? 0) : 0;
 ?>
 
 <?php if (!empty($error)): ?>
@@ -61,6 +62,14 @@ $statusVal  = $isEdit ? (int)$editItem['status'] : 1;
                         <option value="0" <?php echo $statusVal === 0 ? 'selected' : ''; ?>>禁用</option>
                     </select>
                 </div>
+                <div class="form-group-inline">
+                    <label>会员限制</label>
+                    <label style="font-size:13px;color:#666;display:flex;align-items:center;gap:6px;">
+                        <input type="hidden" name="member_only" value="0">
+                        <input type="checkbox" name="member_only" value="1" <?php echo $memberOnlyVal === 1 ? 'checked' : ''; ?>>
+                        仅登录会员可留言
+                    </label>
+                </div>
                 <div class="form-actions">
                     <button type="submit" class="btn" style="background:<?php echo $formColor; ?>;"><?php echo $submitLabel; ?></button>
                     <?php if ($isEdit): ?>
@@ -85,13 +94,14 @@ $statusVal  = $isEdit ? (int)$editItem['status'] : 1;
                     <th>类别名称</th>
                     <th style="width:100px;">排序</th>
                     <th style="width:100px;">状态</th>
+                    <th style="width:140px;">会员限制</th>
                     <th style="width:160px;">操作</th>
                 </tr>
             </thead>
             <tbody>
                 <?php if (empty($list)): ?>
                 <tr>
-                    <td colspan="5" style="text-align:center;padding:40px;color:#999;">暂无类别</td>
+                    <td colspan="6" style="text-align:center;padding:40px;color:#999;">暂无类别</td>
                 </tr>
                 <?php else: ?>
                     <?php foreach ($list as $row): ?>
@@ -104,6 +114,13 @@ $statusVal  = $isEdit ? (int)$editItem['status'] : 1;
                             <span class="badge badge-success">启用</span>
                             <?php else: ?>
                             <span class="badge badge-muted">禁用</span>
+                            <?php endif; ?>
+                        </td>
+                        <td>
+                            <?php if (!empty($row['member_only'])): ?>
+                            <span class="badge badge-warning">仅会员可留言</span>
+                            <?php else: ?>
+                            <span class="badge badge-muted">不限</span>
                             <?php endif; ?>
                         </td>
                         <td class="td-actions">
@@ -173,6 +190,7 @@ $statusVal  = $isEdit ? (int)$editItem['status'] : 1;
 .badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; line-height: 1.6; }
 .badge-success { background: #f0fff0; color: #52c41a; }
 .badge-muted { background: #f5f5f5; color: #999; }
+.badge-warning { background: #fffbe6; color: #ad6800; }
 
 .btn-mini, .btn-danger-mini { display: inline-block; padding: 3px 10px; font-size: 12px; border-radius: 3px; text-decoration: none; margin-right: 4px; border: 1px solid #ddd; color: #555; background: #fff; }
 .btn-mini:hover { border-color: #4A6CF7; color: #4A6CF7; }

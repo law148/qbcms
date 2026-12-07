@@ -37,7 +37,8 @@ $canDelete = in_array('*', $admin['permissions'] ?? []) || in_array('log_delete'
 <div class="detail-info">
     <div class="info-row">
         <span class="info-label">管理员</span>
-        <span class="info-value"><?php echo e($log['admin_username']); ?> <code style="font-size:11px;color:#aaa;">ID: <?php echo (int)$log['admin_id']; ?></code></span>
+        <?php $adminDisplay = ($adminNames ?? [])[$log['admin_username']] ?? $log['admin_username']; ?>
+        <span class="info-value"><?php echo e($adminDisplay); ?><?php if ((string)$adminDisplay !== (string)$log['admin_username']): ?>（<?php echo e($log['admin_username']); ?>）<?php endif; ?> <code style="font-size:11px;color:#aaa;">ID: <?php echo (int)$log['admin_id']; ?></code></span>
     </div>
     <div class="info-row">
         <span class="info-label">功能模块</span>

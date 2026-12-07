@@ -1,2 +1,0 @@
--- QBCMS 插件系统表卸载
-DROP TABLE IF EXISTS {PREFIX}plugins;

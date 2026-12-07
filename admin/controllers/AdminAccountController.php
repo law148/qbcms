@@ -75,6 +75,11 @@ class AdminAccountController extends Controller
      * 保存管理员（创建或更新）
      */
     public function save() {
+        // 方法级权限校验（与控制器级拦截形成防御纵深）
+        if (!$this->hasPermission('admin_account')) {
+            $this->adminDisplay('no_permission', ['admin' => $this->getAdmin()]);
+            return;
+        }
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             redirect(admin_url('AdminAccount'));
         }
@@ -83,6 +88,8 @@ class AdminAccountController extends Controller
         $username = trim(input('username', '', 'post'));
         $password = input('password', '', 'post');
         $roleId = (int)input('role_id', 0, 'post');
+        // 中文昵称：仅用于后台显示，登录仍用 username；留空则回退显示用户名
+        $nickname = normalize_admin_nickname(input('nickname', '', 'post'));
         $currentAdminId = (int)($_SESSION['admin_id'] ?? 0);
 
         if (empty($username)) {
@@ -95,6 +102,15 @@ class AdminAccountController extends Controller
 
         $adminModel = $this->model('Admin');
         $roleModel = new AdminRoleModel();
+
+        // 统一口径：超级管理员（id=1）的用户名不可修改，与个人信息页一致
+        // （表单对该账号已 readonly，正常提交回传原值；此处仅对篡改请求做归一化兜底）
+        if ($id === 1) {
+            $superRow = $adminModel->getById(1);
+            if ($superRow) {
+                $username = $superRow['username'];
+            }
+        }
 
         // 检查用户名唯一性
         $existing = $adminModel->findByUsername($username);
@@ -134,6 +150,7 @@ class AdminAccountController extends Controller
 
             $data = [
                 'username' => $username,
+                'nickname' => $nickname,
                 'role_id'  => $roleId,
             ];
 
@@ -152,6 +169,8 @@ class AdminAccountController extends Controller
             if ($isSelfEdit) {
                 $_SESSION['admin_role_id'] = $roleId;
                 $_SESSION['admin_permissions'] = AdminRoleModel::parsePermissions($role['permissions']);
+                // 自己改了自己的昵称：同步会话，顶栏立即生效
+                $_SESSION['admin_nickname'] = $nickname;
             }
 
             Log::record('admin', 'edit', $id, $username);
@@ -168,6 +187,7 @@ class AdminAccountController extends Controller
 
             $data = [
                 'username'   => $username,
+                'nickname'   => $nickname,
                 'password'   => password_hash($password, PASSWORD_BCRYPT),
                 'role_id'    => $roleId,
                 'login_time' => 0,
@@ -184,6 +204,11 @@ class AdminAccountController extends Controller
      * 删除管理员
      */
     public function delete() {
+        // 方法级权限校验（与控制器级拦截形成防御纵深）
+        if (!$this->hasPermission('admin_account')) {
+            $this->adminDisplay('no_permission', ['admin' => $this->getAdmin()]);
+            return;
+        }
         // M1 修复：删除操作强制 POST，防止 CSRF 诱导
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             redirect(admin_url('AdminAccount'));

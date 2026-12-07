@@ -3,9 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>友情链接 - {qbcms:site_name}</title>
-<meta name="keywords" content="{qbcms:site_keywords}">
-<meta name="description" content="{qbcms:site_name_global}友情链接">
+{raw:link_meta}
 <link rel="sitemap" type="application/xml" href="/index.php?c=Sitemap">
 <link rel="canonical" href="{qbcms:page_url}">
 {raw:breadcrumb_schema}
@@ -15,11 +13,14 @@
 
 {include:header.html}
 
+<!-- ===== 栏目头图（取栏目封面图，无图时不输出，换图在后台改栏目图片） ===== -->
+{raw:link_hero}
+
 <!-- ===== 面包屑导航 ===== -->
 <div class="breadcrumb-wrap">
     <div class="container">
         <div class="breadcrumb">
-            <a href="/">首页</a> &raquo; <span>友情链接</span>
+            <a href="/">首页</a> &raquo; <span>{var:category.name}</span>
         </div>
     </div>
 </div>
@@ -30,11 +31,11 @@
         <div class="content">
             <div class="section">
                 <div class="section-header">
-                    <h2>友情链接</h2>
+                    <h2>{var:category.name}</h2>
                 </div>
                 <div class="link-list-wrap">
                     <ul class="link-list">
-                    {qbcms:linklist gid="0" num="50"}
+                    {qbcms:linklist gid="0" num="0"}
                     <li class="link-item">
                         <a href="[field:url]" target="_blank" rel="nofollow">[field:name]</a>
                         <span class="link-desc">[field:description]</span>
@@ -42,7 +43,7 @@
                     {/qbcms:linklist}
                     </ul>
                 </div>
-                <p style="margin-top:20px;"><a href="/link/apply/">申请友情链接 &raquo;</a></p>
+                <p style="margin-top:20px;"><a href="{qbcms:link_apply_url}">申请友情链接 &raquo;</a></p>
             </div>
         </div>
     </div>

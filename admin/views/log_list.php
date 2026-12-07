@@ -41,10 +41,10 @@ $canConfig = in_array('*', $admin['permissions'] ?? []) || in_array('log_config'
 ?>
 
 <?php if (!empty($deleted)): ?>
-<div class="alert alert-success"><strong>✓ 删除成功！</strong> 日志已标记删除（不物理删除），可在"已删除日志"中查看或恢复。</div>
+<div class="alert alert-success"><strong>✓ 删除成功！</strong> 日志已标记删除（等保合规：不物理删除），可在"日志审计"中查看或恢复。</div>
 <?php endif; ?>
 <?php if (!empty($cleared)): ?>
-<div class="alert alert-success"><strong>✓ 清空成功！</strong> 全部日志已标记删除（不物理删除），可在"已删除日志"中查看或恢复。</div>
+<div class="alert alert-success"><strong>✓ 清空成功！</strong> 全部日志已标记删除（等保合规：不物理删除），可在"日志审计"中查看或恢复。</div>
 <?php endif; ?>
 <?php if (!empty($batch_deleted)): ?>
 <div class="alert alert-success"><strong>✓ 批量删除成功！</strong> 共标记删除 <?php echo $batch_deleted; ?> 条日志（可在"日志审计"中查看或恢复）。</div>
@@ -57,7 +57,7 @@ $canConfig = in_array('*', $admin['permissions'] ?? []) || in_array('log_config'
     </div>
     <div class="page-header-right">
         <?php if (in_array('*', $admin['permissions'] ?? [])): ?>
-        <a href="<?php echo admin_url('Log', 'audit'); ?>" class="btn" style="background:#722ed1;">已删除日志</a>
+        <a href="<?php echo admin_url('Log', 'audit'); ?>" class="btn" style="background:#722ed1;">日志审计（含已删除）</a>
         <?php endif; ?>
         <?php if ($canConfig): ?>
         <a href="<?php echo admin_url('Log', 'config'); ?>" class="btn" style="background:#1a73e8;">日志配置</a>
@@ -65,7 +65,7 @@ $canConfig = in_array('*', $admin['permissions'] ?? []) || in_array('log_config'
         <?php if ($canClear && !empty($list)): ?>
         <a href="<?php echo admin_url('Log', 'clear'); ?>"
            class="btn btn-danger"
-           onclick="return confirm('警告：确定清空全部日志吗？记录将标记删除并从列表隐藏（不物理删除），可在已删除日志中恢复。');">清空日志</a>
+           onclick="return confirm('警告：确定清空全部日志吗？记录将标记删除并从列表隐藏（等保合规不物理删除），可在日志审计中恢复。');">清空日志</a>
         <?php endif; ?>
     </div>
 </div>
@@ -153,7 +153,7 @@ $canConfig = in_array('*', $admin['permissions'] ?? []) || in_array('log_config'
                     <?php foreach ($list as $row): ?>
                     <tr>
                         <td style="text-align: center;"><?php echo (int)$row['id']; ?></td>
-                        <td style="font-size: 13px;"><?php echo e($row['admin_username']); ?></td>
+                        <td style="font-size: 13px;"><?php echo e($row['admin_display'] ?? $row['admin_username']); ?></td>
                         <td>
                             <span class="badge badge-module-<?php echo e($row['module']); ?>"><?php echo e($row['module_label']); ?></span>
                         </td>

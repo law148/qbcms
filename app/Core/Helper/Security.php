@@ -6,26 +6,140 @@
 
 /**
  * 统一会话启动（带安全 Cookie 参数 + CSRF token 初始化）
+ *
+ * 会话存活策略：
+ *  - 应用层"无操作自动登出"由后台设置 admin_session_timeout 控制（0 = 永不超时）。
+ *  - 但 PHP 默认 session.gc_maxlifetime=1440（24 分钟），且部分环境多个站点共享
+ *    session.save_path，服务端会话回收会早于应用层判定，出现"设为 0 仍自动退出"。
+ *  - 这里为本站点指定独立会话目录，并把服务端会话 GC 存活时间与后台设置对齐
+ *    （永不超时时取极大值），保证服务端不会早于应用层回收会话。
  */
 function ensure_session() {
+    static $sessionConfigured = false;
     if (session_status() === PHP_SESSION_ACTIVE) {
         csrf_token();
         return;
     }
+
+    // 读取后台"无操作自动登出"设置（分钟）；读不到时按默认 30 分钟
+    $idleMinutes = 30;
+    try {
+        $idleMinutes = (int) site_config('admin_session_timeout', '30');
+    } catch (\Throwable $e) {
+        $idleMinutes = 30;
+    }
+    $neverTimeout = ($idleMinutes <= 0);
+    // 永不超时：服务端会话存活时间与 Cookie 有效期取极大值（约 1 年）；
+    // 否则至少 24 小时，确保服务端不会早于应用层空闲判定回收/失效。
+    $sessionLifetime = $neverTimeout ? 31536000 : max($idleMinutes * 60, 86400);
+
+    if (!$sessionConfigured && session_status() === PHP_SESSION_NONE) {
+        // 独立会话目录：避免与其他站点共享 session.save_path 时被其 GC 误删
+        $webRoot = defined('APP_PATH') ? dirname(APP_PATH) : dirname(dirname(dirname(__DIR__)));
+        $sessionDir = $webRoot . DIRECTORY_SEPARATOR . 'data' . DIRECTORY_SEPARATOR . 'sessions';
+        if (@is_dir($sessionDir) || @mkdir($sessionDir, 0775, true)) {
+            if (@is_writable($sessionDir)) {
+                @ini_set('session.save_path', $sessionDir);
+                // 匿名会话长期不活动即回收（登录态会话不在此列，见函数注释）
+                session_sweep_stale_anonymous($sessionDir);
+            }
+        }
+        @ini_set('session.gc_maxlifetime', (string) $sessionLifetime);
+        @ini_set('session.gc_probability', '1');
+        @ini_set('session.gc_divisor', '1000');
+        $sessionConfigured = true;
+    }
+
     $isHttps = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on')
         || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+    $cookieLifetime = $neverTimeout ? $sessionLifetime : 0;
     if (PHP_VERSION_ID >= 70300) {
         session_set_cookie_params([
-            'lifetime' => 0, 'path' => '/', 'domain' => '',
+            'lifetime' => $cookieLifetime, 'path' => '/', 'domain' => '',
             'secure' => $isHttps, 'httponly' => true, 'samesite' => 'Lax',
         ]);
     } else {
-        session_set_cookie_params(0, '/; SameSite=Lax', '', $isHttps, true);
+        session_set_cookie_params($cookieLifetime, '/; SameSite=Lax', '', $isHttps, true);
     }
     if (!@session_start()) {
         return;
     }
     csrf_token();
+}
+
+/**
+ * 会话目录回收：只清理「长期未活动且不含登录身份」的匿名会话
+ *
+ * 为什么需要它：后台把「无操作自动登出」设为 0 时，session.gc_maxlifetime 会与之一致
+ * 取到一年，PHP 自带的概率式 GC 实际删不掉任何文件；而每个匿名访客都会为 CSRF 生成
+ * 一个会话文件，目录只增不减。本函数只回收没有 admin_id / member_id 的旧会话，
+ * 登录态会话完全不动，因此不改变「永不超时」的既有语义。
+ *
+ * 节流：同一目录每天最多扫描一次（.sweep_stamp 记录），不给每次请求增加目录遍历开销。
+ *
+ * @param string $sessionDir   会话目录（已确认可写）
+ * @param int    $retentionDays 匿名会话闲置保留天数
+ * @return int 删除的文件数
+ */
+function session_sweep_stale_anonymous($sessionDir, $retentionDays = 7)
+{
+    $sessionDir = rtrim((string) $sessionDir, '/\\');
+    if ($sessionDir === '' || !is_dir($sessionDir)) {
+        return 0;
+    }
+
+    // 仅处理 Web 请求：测试与运维脚本（CLI）不触碰线上会话目录
+    if (PHP_SAPI === 'cli') {
+        return 0;
+    }
+
+    $stamp = $sessionDir . DIRECTORY_SEPARATOR . '.sweep_stamp';
+    $interval = 86400;
+    if (is_file($stamp)) {
+        $last = (int) @filemtime($stamp);
+        if ($last > 0 && time() - $last < $interval) {
+            return 0;
+        }
+    }
+    // 节流标记写不进去就放弃本轮，避免每个请求都遍历目录
+    if (!@touch($stamp)) {
+        return 0;
+    }
+
+    $threshold = time() - max(1, (int) $retentionDays) * 86400;
+    $entries = @scandir($sessionDir);
+    if (!is_array($entries)) {
+        return 0;
+    }
+
+    $removed = 0;
+    foreach ($entries as $entry) {
+        if ($entry === '.' || $entry === '..' || $entry === '' || $entry[0] === '.') {
+            continue;
+        }
+        $file = $sessionDir . DIRECTORY_SEPARATOR . $entry;
+        $mtime = @filemtime($file);
+        if ($mtime === false || $mtime > $threshold) {
+            continue;
+        }
+        $size = @filesize($file);
+        if ($size === false || $size > 262144) {
+            // 异常大的会话文件不猜测内容，保持原样
+            continue;
+        }
+        $data = @file_get_contents($file);
+        if ($data === false) {
+            continue;
+        }
+        // 登录态会话（含后台或会员身份）一律保留，服从「永不超时」设置
+        if (strpos($data, 'admin_id|') !== false || strpos($data, 'member_id|') !== false) {
+            continue;
+        }
+        if (@unlink($file)) {
+            $removed++;
+        }
+    }
+    return $removed;
 }
 
 function csrf_token() {
@@ -120,6 +234,22 @@ function clean_html($html) {
     // 服务端兜底②：video 的 src 为空但有 <source> 时补全 src；彻底无地址的空播放器清理掉
     $html = repair_empty_video_src($html);
     return $html;
+}
+
+/**
+ * 模型字段入库净化：editor 走 DOM 白名单，textarea 去标签
+ * 用于自定义模型内容的写入与输出，防存储型 XSS（textarea 换行由输出侧 nl2br 保留）。
+ */
+function sanitize_model_field($type, $value)
+{
+    $value = is_array($value) ? (string)json_encode($value, JSON_UNESCAPED_UNICODE) : (string)$value;
+    if ($type === 'editor') {
+        return function_exists('clean_html') ? clean_html($value) : $value;
+    }
+    if ($type === 'textarea') {
+        return strip_tags($value);
+    }
+    return $value;
 }
 
 /**

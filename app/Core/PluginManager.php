@@ -51,6 +51,34 @@ class PluginManager
     /** @var bool 是否已确保插件表存在（避免每次请求重复建表） */
     private static $tableEnsured = false;
 
+    /** @var array 插件模板标签类实例缓存 [类名 => 实例]，避免同一请求内重复 new */
+    private static $pluginTagInstances = [];
+
+    // ============================================================
+    // 分发签名通道常量（阶段0）
+    // ============================================================
+
+    /** 官方公钥路径（相对 ROOT_PATH），随系统分发 */
+    const PUBLIC_KEY_FILE = '/app/Core/Keys/plugin_public.pem';
+
+    /** 哈希白名单文件路径（相对 ROOT_PATH），官方发布包预置 */
+    const WHITELIST_FILE = '/data/plugin_hashes.json';
+
+    /**
+     * 内置官方白名单基线（相对 ROOT_PATH），随代码分发
+     *
+     * 因为 data/ 属发布包排除目录，升级包无法携带 data/plugin_hashes.json，
+     * 故官方插件包的哈希必须随代码分发，才能保证任何站点升级后官方插件 ZIP 可安装。
+     * 运行时白名单 = 内置基线 ⊕ 站点白名单文件（后者覆盖前者）。
+     */
+    const BASELINE_WHITELIST_FILE = '/app/Core/Keys/plugin_hashes.json';
+
+    /** 开发者模式标记文件（相对 ROOT_PATH），用于安装前/CLI 兜底 */
+    const DEV_MODE_LOCK = '/data/plugin_dev_mode.lock';
+
+    /** 开发者模式在 settings 表中的键名 */
+    const DEV_MODE_SETTING = 'plugin_dev_mode';
+
     /**
      * 构造函数
      */
@@ -161,6 +189,10 @@ class PluginManager
 
     /**
      * 读取单个插件的 plugin.json
+     *
+     * C1：元数据校验统一收敛到 Manifest（plugin.json 规范的唯一定义源），
+     * 读取前必须通过 Manifest::validate() 才返回，避免绕过校验读取元数据；
+     * 采用「宽进严出」——合法插件（含既有三个内置插件）行为不变，非法元数据一律拒绝。
      */
     private function readMeta($jsonFile)
     {
@@ -174,7 +206,31 @@ class PluginManager
             return null;
         }
 
-        // 必填字段校验
+        $manifestClass = '\\qbcms\\Core\\Manifest';
+
+        // Manifest 未注册自动加载时按文件路径兜底引入
+        if (!class_exists($manifestClass)) {
+            $manifestFile = __DIR__ . DIRECTORY_SEPARATOR . 'Manifest.php';
+            if (is_file($manifestFile)) {
+                require_once $manifestFile;
+            }
+        }
+
+        // 统一走 Manifest 校验：通过则采用其规范化结果（补齐可选字段默认值），
+        // 不通过则视为非法元数据，该插件不参与加载。
+        if (class_exists($manifestClass)) {
+            $result = \qbcms\Core\Manifest::load($jsonFile, \qbcms\Core\Manifest::TYPE_PLUGIN);
+            if (empty($result['valid'])) {
+                return null;
+            }
+            $normalized = (isset($result['normalized']) && is_array($result['normalized']))
+                ? $result['normalized']
+                : [];
+            // 规范化结果优先，同时保留 Manifest 未覆盖的扩展字段
+            return $normalized + $meta;
+        }
+
+        // Manifest 组件缺失时的最小兜底校验（保持既有行为，不阻断插件加载）
         $required = ['name', 'title', 'version'];
         foreach ($required as $field) {
             if (empty($meta[$field])) {
@@ -182,7 +238,6 @@ class PluginManager
             }
         }
 
-        // 默认值
         $meta += [
             'type'        => 'plugin',
             'description' => '',
@@ -263,6 +318,75 @@ class PluginManager
         return array_filter($installed, function ($plugin) {
             return $plugin['enabled'] === true;
         });
+    }
+
+    /**
+     * 核心升级完成后的插件对齐（B1）
+     *
+     * 核心升级包会整树覆盖 app/plugins/ 下的内置插件资源（文件级 replace），这会让磁盘上的
+     * 插件版本高于插件表里记录的已装版本（version 列未随之更新），插件的权限节点也可能与
+     * 新代码声明不一致。本方法做三件事：
+     *   1. 失效插件元数据缓存并重扫目录，保证后续读取拿到磁盘最新元数据；
+     *   2. 对已安装且已启用的插件重放权限节点同步（与安装路径一致）；
+     *   3. 汇总「磁盘版本 > 已装版本」的插件，提示用户在插件页逐一手动升级。
+     *
+     * 注意：本方法不主动执行插件 upgrade()（其中可能含数据迁移），是否升级由用户在
+     * 插件管理页显式确认，避免核心升级过程中被动的、不可预期的数据变更。
+     *
+     * @return array {
+     *     scanned:int,  扫描到的插件数量（磁盘上含 plugin.json 的目录）
+     *     installed:int,已安装插件数量
+     *     enabled:int,  已启用插件数量
+     *     resynced:int, 成功重放权限同步的已启用插件数量
+     *     need_upgrade:array, [name => ['installed_version'=>string, 'disk_version'=>string]]
+     *     errors:array, 同步过程中的错误信息（非致命）
+     * }
+     */
+    public function syncAfterCoreUpgrade()
+    {
+        // 1. 失效缓存并重扫（核心升级可能新增/覆盖/移除插件目录内容）
+        $this->pluginsCache = null;
+        $all = $this->scan();
+
+        $summary = [
+            'scanned'      => count($all),
+            'installed'    => 0,
+            'enabled'      => 0,
+            'resynced'     => 0,
+            'need_upgrade' => [],
+            'errors'       => [],
+        ];
+
+        $installed = $this->getInstalled();
+        $summary['installed'] = count($installed);
+
+        foreach ($installed as $name => $meta) {
+            $diskVer = isset($meta['version']) ? (string)$meta['version'] : '';
+            $instVer = isset($meta['installed_version']) ? (string)$meta['installed_version'] : '';
+
+            // 3. 汇总待升级（磁盘版本高于已装版本），不区分启用状态
+            if ($diskVer !== '' && $instVer !== '' && version_compare($diskVer, $instVer, '>')) {
+                $summary['need_upgrade'][$name] = [
+                    'installed_version' => $instVer,
+                    'disk_version'      => $diskVer,
+                ];
+            }
+
+            if (empty($meta['enabled'])) {
+                continue;
+            }
+            $summary['enabled']++;
+
+            // 2. 重放权限节点同步（syncPluginPermissions 内部已 try/catch 兜底）
+            try {
+                $this->syncPluginPermissions($name, $meta);
+                $summary['resynced']++;
+            } catch (\Throwable $e) {
+                $summary['errors'][] = $name . ': ' . $e->getMessage();
+            }
+        }
+
+        return $summary;
     }
 
     // ============================================================
@@ -430,7 +554,8 @@ class PluginManager
         // 注销该插件注册的所有钩子（通过 hooks.php 注册的）
         // 注意：这里只能注销通过 PluginManager 注册的钩子，
         // 如果是 Plugin.php 的 enable 中手动注册的，需要在 disable 中手动注销
-        $this->hook->removeAll('plugin.' . $name . '.*');
+        // 按前缀整批移除，兼容 `plugin.{name}.*` 通配约定（removeAll 精确匹配会空操作）
+        $this->hook->removeByPrefix('plugin.' . $name . '.');
 
         // 更新数据库
         $this->db->exec(
@@ -500,6 +625,9 @@ class PluginManager
             }
         }
 
+        // 兜底注销该插件注册的全部钩子（未启用时 disable() 不会被调用）
+        $this->hook->removeByPrefix('plugin.' . $name . '.');
+
         // 清理该插件在 RBAC 中注册的权限节点
         $this->clearPluginPermissions($name);
 
@@ -520,7 +648,43 @@ class PluginManager
     // ============================================================
 
     /**
+     * 判断插件是否存在可用升级（磁盘版本 > 已安装版本）
+     *
+     * @param array $meta get()/getInstalled()/scan() 返回的插件元数据
+     * @return bool
+     */
+    public function hasUpgrade(array $meta)
+    {
+        if (empty($meta['installed'])) {
+            return false;
+        }
+
+        $installedVer = $meta['installed_version'] ?? null;
+        $diskVer = $meta['version'] ?? null;
+
+        if ($installedVer === null || $installedVer === '' || $diskVer === null || $diskVer === '') {
+            return false;
+        }
+
+        return version_compare((string)$diskVer, (string)$installedVer, '>');
+    }
+
+    /**
      * 升级插件（更新版本）
+     *
+     * 升级可靠性保障（A2）：
+     *   1. 升级前将插件目录整体备份到 data/backup/plugin_upgrade_{name}_{ts}/，
+     *      备份失败即中止升级，避免"改了文件却无法还原"；
+     *   2. 升级过程（升级钩子 → 迁移 SQL → 版本号更新）包在单个数据库事务内，
+     *      任一环节失败即回滚数据库；
+     *   3. 失败时同步从备份还原插件目录，保证文件系统与数据库一致回退；
+     *   4. 成功后同步插件声明的权限节点到 RBAC（与安装路径保持一致）。
+     *
+     * 版本化迁移（A3）：
+     *   升级时优先执行 migrations/{version}.sql —— 仅执行版本号处于
+     *   (已装版本, 磁盘版本] 区间内的脚本，并按版本号升序逐级应用，
+     *   使跨多版本升级也能按序补齐每一步结构/数据变更；
+     *   migrations 目录缺失时回退到既有的 upgrade.sql（向后兼容）。
      */
     public function upgrade($name)
     {
@@ -540,35 +704,252 @@ class PluginManager
         }
 
         $pluginDir = $this->pluginDir . '/' . $name;
-        $pluginClass = $this->getPluginClass($name);
 
-        // 调用 upgrade 钩子
-        if ($pluginClass && method_exists($pluginClass, 'upgrade')) {
-            try {
-                $pluginClass->upgrade($oldVersion, $newVersion);
-            } catch (\Exception $e) {
-                return ['success' => false, 'message' => "升级钩子失败: " . $e->getMessage()];
-            }
+        // 升级前备份插件目录（失败即中止）
+        $backupDir = $this->backupPluginDir($name, $pluginDir);
+        if ($backupDir === null) {
+            return ['success' => false, 'message' => "插件 {$name} 升级前备份失败，已中止升级"];
         }
 
-        // 执行 upgrade.sql（如有）
-        $upgradeFile = $pluginDir . '/upgrade.sql';
-        if (is_file($upgradeFile)) {
-            $sqlResult = $this->runSqlFile($upgradeFile);
-            if (!$sqlResult['success']) {
-                return ['success' => false, 'message' => "升级 SQL 执行失败: " . $sqlResult['message']];
-            }
-        }
+        try {
+            $this->applyUpgrade($name, $oldVersion, $newVersion, $meta);
+        } catch (\Throwable $e) {
+            // 从备份还原插件目录（数据库回滚在 applyUpgrade 内部完成）
+            $this->restorePluginDir($pluginDir, $backupDir);
+            $this->pluginsCache = null;
 
-        // 更新版本号
-        $this->db->exec(
-            "UPDATE {$this->table} SET version = ? WHERE name = ?",
-            [$newVersion, $name]
-        );
+            return ['success' => false, 'message' => "插件 {$name} 升级失败，已回滚: " . $e->getMessage()];
+        }
 
         $this->pluginsCache = null;
 
         return ['success' => true, 'message' => "插件 {$name} 已从 v{$oldVersion} 升级至 v{$newVersion}"];
+    }
+
+    /**
+     * 升级核心：升级钩子 + 版本化迁移 + 版本号写入 + 权限同步
+     *
+     * 由 upgrade()（磁盘目录升级）与 upgradeFromZip()（ZIP 包升级 / 在线升级）共用，
+     * 保证两条升级路径的迁移与事务语义完全一致。文件替换、目录备份与失败还原由调用方负责。
+     *
+     * @param string $name       插件名
+     * @param string $oldVersion 已安装版本
+     * @param string $newVersion 目标版本
+     * @param array  $meta       插件元数据（供权限同步使用）
+     * @return void
+     * @throws \Throwable 任一环节失败时抛出，并由调用方回滚文件系统
+     */
+    private function applyUpgrade($name, $oldVersion, $newVersion, array $meta)
+    {
+        $pluginDir = $this->pluginDir . '/' . $name;
+        $pluginClass = $this->getPluginClass($name);
+
+        // 开启事务（若调用方已有事务则复用，不自行提交/回滚）
+        $pdo = null;
+        $ownTransaction = false;
+        try {
+            $pdo = $this->db->getPdo();
+            if ($pdo instanceof \PDO && !$pdo->inTransaction()) {
+                $pdo->beginTransaction();
+                $ownTransaction = true;
+            }
+        } catch (\Throwable $e) {
+            $pdo = null;
+            $ownTransaction = false;
+        }
+
+        try {
+            // 1) 调用 upgrade 钩子
+            if ($pluginClass && method_exists($pluginClass, 'upgrade')) {
+                $pluginClass->upgrade($oldVersion, $newVersion);
+            }
+
+            // 2) 执行版本化迁移（migrations/{version}.sql，按版本升序逐级应用）
+            $migrations = $this->collectUpgradeMigrations($pluginDir, $oldVersion, $newVersion);
+            foreach ($migrations as $migration) {
+                $sqlResult = $this->runSqlFile($migration['file']);
+                if (!$sqlResult['success']) {
+                    throw new \Exception("迁移脚本 {$migration['version']} 执行失败: " . $sqlResult['message']);
+                }
+            }
+
+            // 2b) 兼容既有 upgrade.sql（如有；用于尚未迁移到 migrations 目录的插件）
+            $upgradeFile = $pluginDir . '/upgrade.sql';
+            if (is_file($upgradeFile)) {
+                $sqlResult = $this->runSqlFile($upgradeFile);
+                if (!$sqlResult['success']) {
+                    throw new \Exception("升级 SQL 执行失败: " . $sqlResult['message']);
+                }
+            }
+
+            // 3) 更新版本号
+            $this->db->exec(
+                "UPDATE {$this->table} SET version = ? WHERE name = ?",
+                [$newVersion, $name]
+            );
+
+            if ($ownTransaction && $pdo instanceof \PDO && $pdo->inTransaction()) {
+                $pdo->commit();
+            }
+        } catch (\Throwable $e) {
+            // 回滚数据库
+            if ($ownTransaction && $pdo instanceof \PDO && $pdo->inTransaction()) {
+                try {
+                    $pdo->rollBack();
+                } catch (\Throwable $ignore) {
+                    // 忽略回滚异常，文件系统由调用方还原
+                }
+            }
+            throw $e;
+        }
+
+        // 4) 升级成功后同步权限节点到 RBAC
+        $this->syncPluginPermissions($name, $meta);
+    }
+
+    /**
+     * 从 ZIP 包升级已安装插件（ZIP / 在线升级共用）
+     *
+     * 与 installFromZip 共用同一套安全门禁（inspectZip：结构 / 白名单哈希 / 官方签名 /
+     * 开发者模式），在线来源同样不降低校验强度。升级过程：
+     *   1. 校验包并解析版本，要求「包内版本 > 已装版本」，否则视为无需升级；
+     *   2. 升级前把当前插件目录整体备份到 data/backup/plugin_upgrade_{name}_{ts}/，
+     *      备份失败即中止，避免「改了文件却无法还原」；
+     *   3. 用包内容替换插件目录，随后执行 applyUpgrade（迁移 + 版本号，事务化）；
+     *   4. 任一环节失败即从备份还原插件目录，保证文件系统与数据库一致回退。
+     *
+     * @param string $zipPath 插件 ZIP 包绝对路径
+     * @return array ['success' => bool, 'message' => string]
+     */
+    public function upgradeFromZip($zipPath)
+    {
+        $inspect = $this->inspectZip($zipPath);
+        if (empty($inspect['success'])) {
+            return ['success' => false, 'message' => $inspect['message']];
+        }
+        $name = $inspect['rootDir'];
+
+        $meta = $this->get($name);
+        if ($meta === null) {
+            return ['success' => false, 'message' => "插件 {$name} 不存在"];
+        }
+        if (!$meta['installed']) {
+            return ['success' => false, 'message' => "插件 {$name} 未安装，请使用在线安装"];
+        }
+
+        $oldVersion = (string)$meta['installed_version'];
+        $newVersion = isset($inspect['meta']['version']) ? (string)$inspect['meta']['version'] : '';
+        if ($newVersion === '' || !version_compare($newVersion, $oldVersion, '>')) {
+            $shown = ($newVersion === '') ? '未知' : $newVersion;
+            return ['success' => false, 'message' => "当前版本 {$oldVersion} 已是最新（包内 {$shown}），无需升级"];
+        }
+
+        $pluginDir = $this->pluginDir . '/' . $name;
+
+        // 1) 升级前备份当前插件目录（失败即中止）
+        $backupDir = $this->backupPluginDir($name, $pluginDir);
+        if ($backupDir === null) {
+            return ['success' => false, 'message' => "插件 {$name} 升级前备份失败，已中止升级"];
+        }
+
+        // 2) 用新包替换插件目录
+        try {
+            if (is_dir($pluginDir)) {
+                self::removeDirectory($pluginDir);
+            }
+            $zip = new \ZipArchive();
+            if ($zip->open($zipPath) !== true) {
+                throw new \RuntimeException('ZIP 文件打开失败');
+            }
+            if (!$zip->extractTo($this->pluginDir)) {
+                $zip->close();
+                throw new \RuntimeException('ZIP 解压失败');
+            }
+            $zip->close();
+            if (!is_dir($pluginDir)) {
+                throw new \RuntimeException('解压后未生成插件目录：' . $name);
+            }
+            $this->pluginsCache = null;
+
+            // 3) 执行升级核心（迁移 + 版本号 + 权限同步）
+            $this->applyUpgrade($name, $oldVersion, $newVersion, $meta);
+        } catch (\Throwable $e) {
+            // 从备份还原插件目录（数据库回滚在 applyUpgrade 内部完成）
+            $this->restorePluginDir($pluginDir, $backupDir);
+            $this->pluginsCache = null;
+
+            return ['success' => false, 'message' => "插件 {$name} 升级失败，已回滚: " . $e->getMessage()];
+        }
+
+        $this->pluginsCache = null;
+
+        return ['success' => true, 'message' => "插件 {$name} 已从 v{$oldVersion} 升级至 v{$newVersion}"];
+    }
+
+    /**
+     * 升级前备份插件目录
+     *
+     * @param string $name      插件名
+     * @param string $pluginDir 插件目录绝对路径
+     * @return string|null 备份目录绝对路径；失败返回 null
+     */
+    private function backupPluginDir($name, $pluginDir)
+    {
+        if (!is_dir($pluginDir)) {
+            return null;
+        }
+
+        $base = $this->backupRootPath();
+        $stamp = date('YmdHis');
+        $backupDir = $base . '/plugin_upgrade_' . $name . '_' . $stamp;
+
+        // 同一秒内重复备份时追加序号，避免覆盖既有备份
+        $seq = 1;
+        while (is_dir($backupDir)) {
+            $backupDir = $base . '/plugin_upgrade_' . $name . '_' . $stamp . '_' . $seq;
+            $seq++;
+        }
+
+        if (!self::copyDirectory($pluginDir, $backupDir)) {
+            return null;
+        }
+
+        return $backupDir;
+    }
+
+    /**
+     * 从备份还原插件目录（先清空当前目录，再整体回填）
+     *
+     * @param string $pluginDir 插件目录绝对路径
+     * @param string $backupDir 备份目录绝对路径
+     * @return bool
+     */
+    private function restorePluginDir($pluginDir, $backupDir)
+    {
+        if (!is_dir($backupDir)) {
+            return false;
+        }
+
+        if (is_dir($pluginDir)) {
+            self::removeDirectory($pluginDir);
+        }
+
+        return self::copyDirectory($backupDir, $pluginDir);
+    }
+
+    /**
+     * 插件升级备份根目录（data/backup）
+     *
+     * @return string
+     */
+    private function backupRootPath()
+    {
+        $root = defined('ROOT_PATH') ? ROOT_PATH : dirname(__DIR__, 2);
+        $base = $root . '/data/backup';
+        if (!is_dir($base)) {
+            @mkdir($base, 0755, true);
+        }
+        return $base;
     }
 
     // ============================================================
@@ -677,92 +1058,12 @@ class PluginManager
      */
     public function installFromZip($zipPath)
     {
-        if (!class_exists('ZipArchive')) {
-            return ['success' => false, 'message' => '服务器未安装 ZipArchive 扩展，无法解压'];
+        // 结构 + 安全门禁统一由 inspectZip 收口（与 upgradeFromZip 完全一致）
+        $inspect = $this->inspectZip($zipPath);
+        if (empty($inspect['success'])) {
+            return ['success' => false, 'message' => $inspect['message']];
         }
-
-        if (!is_file($zipPath)) {
-            return ['success' => false, 'message' => 'ZIP 文件不存在'];
-        }
-
-        $zip = new \ZipArchive();
-        $openResult = $zip->open($zipPath);
-        if ($openResult !== true) {
-            return ['success' => false, 'message' => "ZIP 文件打开失败 (code: {$openResult})"];
-        }
-
-        // 检查 ZIP 根目录是否只有一个文件夹（标准插件包格式）
-        $firstItem = $zip->getNameIndex(0);
-        if (strpos($firstItem, '/') === false) {
-            $zip->close();
-            return ['success' => false, 'message' => 'ZIP 包格式不正确：缺少根目录文件夹'];
-        }
-
-        $rootDir = explode('/', $firstItem)[0];
-        if ($rootDir === '' || $rootDir[0] === '.') {
-            $zip->close();
-            return ['success' => false, 'message' => 'ZIP 包根目录名称无效'];
-        }
-
-        // 检查 plugin.json 是否存在
-        $jsonIndex = $zip->locateName($rootDir . '/plugin.json');
-        if ($jsonIndex === false) {
-            $zip->close();
-            return ['success' => false, 'message' => 'ZIP 包中缺少 plugin.json'];
-        }
-
-        // M4 修复：校验所有 ZIP 条目路径，防止 Zip Slip（路径穿越）
-        for ($i = 0; $i < $zip->numFiles; $i++) {
-            $name = $zip->getNameIndex($i);
-            if (strpos($name, '\\') !== false || strpos($name, '..') !== false
-                || preg_match('#(^|/)\.\.(/|$)#', $name) || preg_match('#^[A-Za-z]:#', $name)) {
-                $zip->close();
-                return ['success' => false, 'message' => "ZIP 包含非法路径条目：{$name}"];
-            }
-        }
-
-        // P5-1：哈希白名单校验（官方发布包预置 data/plugin_hashes.json，不接受运行时自动信任）
-        $zipHash = hash_file('sha256', $zipPath);
-        $whitelistPath = ROOT_PATH . '/data/plugin_hashes.json';
-        $inWhitelist = false;
-        if (file_exists($whitelistPath)) {
-            $whitelist = json_decode(file_get_contents($whitelistPath), true) ?: [];
-            if (isset($whitelist[$rootDir]) && $whitelist[$rootDir] === $zipHash) {
-                $inWhitelist = true;
-            }
-        }
-
-        // P5-2：官方签名校验（plugin.sign + 公钥验证）
-        // M3 修复：签名强制化——未配置公钥环境时拒绝 ZIP 安装，不再"无签名即跳过"
-        $signatureValid = false;
-        $signIndex = $zip->locateName($rootDir . '/plugin.sign');
-        if ($signIndex !== false) {
-            $signature = base64_decode($zip->getFromIndex($signIndex));
-            $pluginJson = $zip->getFromName($rootDir . '/plugin.json');
-            $pluginPhp  = $zip->getFromName($rootDir . '/Plugin.php');
-            if ($pluginJson === false || $pluginPhp === false) {
-                $zip->close();
-                return ['success' => false, 'message' => '签名校验失败：plugin.json 或 Plugin.php 无法读取'];
-            }
-            $data = hash('sha256', $pluginJson . $pluginPhp);
-            $pubKeyPath = ROOT_PATH . '/app/Core/Keys/plugin_public.pem';
-            if (!file_exists($pubKeyPath)) {
-                $zip->close();
-                return ['success' => false, 'message' => '签名环境未配置（缺少公钥文件），禁止通过 ZIP 安装插件；请通过官方插件市场安装或由管理员手动复制'];
-            }
-            $pubKey = file_get_contents($pubKeyPath);
-            if (openssl_verify($data, $signature, $pubKey, 'SHA256') !== 1) {
-                $zip->close();
-                return ['success' => false, 'message' => '插件签名验证失败，可能已被篡改。'];
-            }
-            $signatureValid = true;
-        }
-
-        // M3 修复：白名单哈希与有效签名至少满足其一，否则拒绝安装
-        if (!$inWhitelist && !$signatureValid) {
-            $zip->close();
-            return ['success' => false, 'message' => '插件未通过安全校验（不在官方白名单且缺少有效签名），禁止 ZIP 安装'];
-        }
+        $rootDir = $inspect['rootDir'];
 
         // 解压到插件目录
         $extractDir = $this->pluginDir;
@@ -773,15 +1074,509 @@ class PluginManager
         // 检查目标目录是否已存在
         $targetDir = $extractDir . '/' . $rootDir;
         if (is_dir($targetDir)) {
-            $zip->close();
             return ['success' => false, 'message' => "插件 {$rootDir} 已存在，请先卸载旧版本"];
         }
 
+        $zip = new \ZipArchive();
+        if ($zip->open($zipPath) !== true) {
+            return ['success' => false, 'message' => 'ZIP 文件打开失败'];
+        }
         $zip->extractTo($extractDir);
         $zip->close();
 
+        // 解压后目录结构发生变化，清空扫描缓存，确保 install() 能读到新插件
+        $this->pluginsCache = null;
+
         // 执行安装
         return $this->install($rootDir);
+    }
+
+    /**
+     * 校验插件 ZIP 包的结构与安全，并解析包内元数据（installFromZip / upgradeFromZip 共用）
+     *
+     * 统一收口四道门禁，保证「ZIP 安装」与「ZIP 升级（含在线）」两条链路的校验强度完全一致，
+     * 不因升级路径或在线来源而放宽：
+     *   1. 结构：单根目录、根目录名与 plugin.json 的 name 一致、含 plugin.json、
+     *      拒绝 Zip Slip / 盘符 / 反斜杠等非法条目；
+     *   2. 白名单哈希：zip 的 sha256 命中官方内置基线或站点可写白名单；
+     *   3. 官方签名：plugin.sign 用内置公钥验签；
+     *   4. 开发者模式：以上均不满足时的本地放行开关（默认关闭）。
+     *
+     * @param string $zipPath ZIP 文件绝对路径
+     * @return array {
+     *     success:bool, message:string, rootDir:string, meta:array,
+     *     zipHash:string, inWhitelist:bool, signatureState:string
+     * }
+     */
+    private function inspectZip($zipPath)
+    {
+        $fail = function ($msg) {
+            return [
+                'success'        => false,
+                'message'        => $msg,
+                'rootDir'        => '',
+                'meta'           => [],
+                'zipHash'        => '',
+                'inWhitelist'    => false,
+                'signatureState' => 'none',
+            ];
+        };
+
+        if (!class_exists('ZipArchive')) {
+            return $fail('服务器未安装 ZipArchive 扩展，无法解压');
+        }
+        if (!is_file($zipPath)) {
+            return $fail('ZIP 文件不存在');
+        }
+
+        $zip = new \ZipArchive();
+        $openResult = $zip->open($zipPath);
+        if ($openResult !== true) {
+            return $fail("ZIP 文件打开失败 (code: {$openResult})");
+        }
+
+        // 检查 ZIP 根目录是否只有一个文件夹（标准插件包格式）
+        $firstItem = $zip->getNameIndex(0);
+        if ($firstItem === false || strpos((string)$firstItem, '/') === false) {
+            $zip->close();
+            return $fail('ZIP 包格式不正确：缺少根目录文件夹');
+        }
+
+        $rootDir = explode('/', (string)$firstItem)[0];
+        if ($rootDir === '' || $rootDir[0] === '.') {
+            $zip->close();
+            return $fail('ZIP 包根目录名称无效');
+        }
+
+        // 检查 plugin.json 是否存在，并解析元数据
+        $jsonIndex = $zip->locateName($rootDir . '/plugin.json');
+        if ($jsonIndex === false) {
+            $zip->close();
+            return $fail('ZIP 包中缺少 plugin.json');
+        }
+        $pluginJsonContent = (string)$zip->getFromIndex($jsonIndex);
+        $meta = json_decode($pluginJsonContent, true);
+        if (!is_array($meta)) {
+            $zip->close();
+            return $fail('ZIP 包中的 plugin.json 解析失败');
+        }
+        // 根目录名必须与清单 name 一致（与 scan() 的加载约定一致）
+        if ((isset($meta['name']) ? (string)$meta['name'] : '') !== $rootDir) {
+            $zip->close();
+            return $fail("ZIP 根目录名 {$rootDir} 与 plugin.json 的 name 不一致");
+        }
+
+        // M4 修复：校验所有 ZIP 条目路径，防止 Zip Slip（路径穿越）
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            $name = $zip->getNameIndex($i);
+            if (strpos($name, '\\') !== false || strpos($name, '..') !== false
+                || preg_match('#(^|/)\.\.(/|$)#', $name) || preg_match('#^[A-Za-z]:#', $name)) {
+                $zip->close();
+                return $fail("ZIP 包含非法路径条目：{$name}");
+            }
+        }
+
+        // ===== 分发签名通道校验（阶段0：白名单哈希 / 官方签名 / 开发者模式）=====
+        $zipHash = Crypto::hashFile($zipPath);
+
+        // P5-1：哈希白名单校验（官方发布包预置 data/plugin_hashes.json，不接受运行时自动信任）
+        $whitelist = self::getWhitelist();
+        $inWhitelist = isset($whitelist[$rootDir])
+            && hash_equals((string)$whitelist[$rootDir], (string)$zipHash);
+
+        // P5-2：官方签名校验（plugin.sign + 内置公钥验证）
+        //   状态：none（未提供签名）/ valid（验签通过）/ invalid（验签失败）/ unconfigured（签名存在但环境未配置公钥）
+        $signatureState = 'none';
+        $signIndex = $zip->locateName($rootDir . '/plugin.sign');
+        if ($signIndex !== false) {
+            $pluginPhp = $zip->getFromName($rootDir . '/Plugin.php');
+            if ($pluginPhp === false) {
+                $zip->close();
+                return $fail('签名校验失败：Plugin.php 无法读取');
+            }
+            $pubKeyPath = self::publicKeyPath();
+            if (!is_file($pubKeyPath)) {
+                $signatureState = 'unconfigured';
+            } else {
+                $ok = Crypto::verifyPluginPackage(
+                    $pluginJsonContent,
+                    $pluginPhp,
+                    (string)$zip->getFromIndex($signIndex),
+                    (string)file_get_contents($pubKeyPath)
+                );
+                $signatureState = $ok ? 'valid' : 'invalid';
+            }
+        }
+        $zip->close();
+
+        // 提供了签名但验签失败 → 任何模式下一律拒绝（防止被篡改的包冒充官方）
+        if ($signatureState === 'invalid') {
+            return $fail('插件签名验证失败，可能已被篡改，禁止安装');
+        }
+
+        // 开发者模式开关（本地/离线手动安装；默认关闭）
+        $devMode = self::isDeveloperMode();
+
+        // 声明了签名但环境未配置公钥 → 仅开发者模式可放行
+        if ($signatureState === 'unconfigured' && !$devMode) {
+            return $fail('签名环境未配置（缺少公钥文件），禁止通过 ZIP 安装插件；请通过官方插件市场安装，或在开发者模式下由管理员本地安装');
+        }
+
+        // 白名单哈希与有效签名至少满足其一；否则仅开发者模式可放行
+        if (!$inWhitelist && $signatureState !== 'valid' && !$devMode) {
+            return $fail('插件未通过安全校验（不在官方白名单且缺少有效签名），禁止 ZIP 安装；如为本地开发插件，请开启开发者模式后重试');
+        }
+
+        return [
+            'success'        => true,
+            'message'        => 'OK',
+            'rootDir'        => $rootDir,
+            'meta'           => $meta,
+            'zipHash'        => $zipHash,
+            'inWhitelist'    => $inWhitelist,
+            'signatureState' => $signatureState,
+        ];
+    }
+
+    /**
+     * 从本地目录安装插件（开发者模式专用）
+     *
+     * 用途：插件开发/离线分发场景下，管理员将插件目录放在服务器任意位置，
+     *       由本方法复制到 app/plugins/{name} 并执行安装。
+     *       非开发者模式下直接拒绝，避免绕过 ZIP 分发签名通道。
+     *
+     * @param string $sourceDir 源插件目录绝对路径（须含 plugin.json）
+     * @return array ['success' => bool, 'message' => string]
+     */
+    public function installFromDirectory($sourceDir)
+    {
+        if (!self::isDeveloperMode()) {
+            return ['success' => false, 'message' => '本地目录安装仅允许在开发者模式下使用'];
+        }
+
+        $sourceDir = rtrim((string)$sourceDir, '/\\');
+        if ($sourceDir === '' || !is_dir($sourceDir)) {
+            return ['success' => false, 'message' => '源目录不存在'];
+        }
+
+        $jsonFile = $sourceDir . '/plugin.json';
+        if (!is_file($jsonFile)) {
+            return ['success' => false, 'message' => '源目录缺少 plugin.json'];
+        }
+
+        $meta = json_decode((string)@file_get_contents($jsonFile), true);
+        if (!is_array($meta) || empty($meta['name'])) {
+            return ['success' => false, 'message' => 'plugin.json 无效或缺少 name'];
+        }
+
+        $name = (string)$meta['name'];
+        if (!preg_match('/^[a-z][a-z0-9_-]{0,47}$/', $name)) {
+            return ['success' => false, 'message' => "插件名不合法（仅允许小写字母、数字、下划线、连字符，且以字母开头）：{$name}"];
+        }
+
+        $targetDir = $this->pluginDir . '/' . $name;
+        if (is_dir($targetDir)) {
+            return ['success' => false, 'message' => "插件 {$name} 已存在，请先卸载旧版本"];
+        }
+
+        if (!is_dir($this->pluginDir) && !@mkdir($this->pluginDir, 0755, true)) {
+            return ['success' => false, 'message' => '插件目录创建失败'];
+        }
+
+        if (!self::copyDirectory($sourceDir, $targetDir)) {
+            return ['success' => false, 'message' => '复制插件文件失败'];
+        }
+
+        $this->pluginsCache = null;
+        return $this->install($name);
+    }
+
+    // ============================================================
+    // 七之二、分发签名通道：密钥 / 白名单 / 开发者模式
+    // ============================================================
+
+    /**
+     * 官方公钥文件绝对路径
+     */
+    public static function publicKeyPath()
+    {
+        return ROOT_PATH . self::PUBLIC_KEY_FILE;
+    }
+
+    /**
+     * 哈希白名单文件绝对路径（站点可写，官方发布流程/开发模式下维护）
+     */
+    public static function whitelistPath()
+    {
+        return ROOT_PATH . self::WHITELIST_FILE;
+    }
+
+    /**
+     * 内置官方白名单基线文件绝对路径（随代码分发，只读）
+     */
+    public static function baselineWhitelistPath()
+    {
+        return ROOT_PATH . self::BASELINE_WHITELIST_FILE;
+    }
+
+    /**
+     * 开发者模式标记文件绝对路径
+     */
+    public static function devModeLockPath()
+    {
+        return ROOT_PATH . self::DEV_MODE_LOCK;
+    }
+
+    /**
+     * 是否启用开发者模式
+     *
+     * 优先级：config.php 常量 PLUGIN_DEV_MODE > settings 表 plugin_dev_mode > 标记文件
+     * 默认关闭；关闭时 ZIP 安装必须通过白名单哈希或官方签名。
+     *
+     * @return bool
+     */
+    public static function isDeveloperMode()
+    {
+        if (defined('PLUGIN_DEV_MODE')) {
+            return (bool)PLUGIN_DEV_MODE;
+        }
+
+        if (is_file(self::devModeLockPath())) {
+            return true;
+        }
+
+        if (function_exists('site_config')) {
+            $val = site_config(self::DEV_MODE_SETTING, '0');
+            if (in_array(strtolower((string)$val), ['1', 'true', 'on', 'yes'], true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * 开关开发者模式
+     *
+     * 同时更新 settings 表（数据库可用时）与标记文件（安装前/CLI 兜底）。
+     *
+     * @param bool $enabled
+     * @return bool
+     */
+    public static function setDeveloperMode($enabled)
+    {
+        $enabled = (bool)$enabled;
+
+        // 1) settings 表（数据库可用时）
+        try {
+            if (class_exists('\\model\\SettingsModel')) {
+                $m = new \model\SettingsModel();
+                $m->set(self::DEV_MODE_SETTING, $enabled ? '1' : '0');
+            }
+        } catch (\Exception $e) {
+            // 数据库未就绪时忽略，标记文件仍生效
+        } catch (\Error $e) {
+            // 类不存在/自动加载失败时忽略
+        }
+
+        // 2) 标记文件（兜底）
+        $lock = self::devModeLockPath();
+        if ($enabled) {
+            $dir = dirname($lock);
+            if (!is_dir($dir)) {
+                @mkdir($dir, 0755, true);
+            }
+            @file_put_contents($lock, date('c') . "\n");
+        } elseif (is_file($lock)) {
+            @unlink($lock);
+        }
+
+        return true;
+    }
+
+    /**
+     * 解析单个白名单文件
+     *
+     * @param string $path
+     * @return array
+     */
+    private static function readWhitelistFile($path)
+    {
+        if (!is_file($path)) {
+            return [];
+        }
+        $data = json_decode((string)@file_get_contents($path), true);
+        return is_array($data) ? $data : [];
+    }
+
+    /**
+     * 写入单个白名单文件
+     *
+     * @param string $path
+     * @param array  $data
+     * @return bool
+     */
+    private static function writeWhitelistFile($path, array $data)
+    {
+        $dir = dirname($path);
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0755, true);
+        }
+        $json = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        return @file_put_contents($path, $json . "\n") !== false;
+    }
+
+    /**
+     * 读取生效的哈希白名单
+     * 结构：{ "插件目录名": "zip 文件 sha256", ... }
+     *
+     * 生效白名单 = 内置官方基线（随代码分发） ⊕ 站点白名单文件（覆盖同名项）。
+     * data/ 属发布包排除目录，升级包无法携带 data/plugin_hashes.json，
+     * 故官方插件哈希由代码基线兜底，保证任何站点升级后官方插件 ZIP 可安装。
+     *
+     * @return array
+     */
+    public static function getWhitelist()
+    {
+        return array_merge(
+            self::readWhitelistFile(self::baselineWhitelistPath()),
+            self::readWhitelistFile(self::whitelistPath())
+        );
+    }
+
+    /**
+     * 读取站点白名单文件内容（不含内置基线）
+     *
+     * @return array
+     */
+    public static function getSiteWhitelist()
+    {
+        return self::readWhitelistFile(self::whitelistPath());
+    }
+
+    /**
+     * 将一个插件 ZIP 的哈希登记进白名单（仅官方发布流程使用）
+     *
+     * @param string $pluginName 插件目录名
+     * @param string $zipPath    插件 ZIP 绝对路径
+     * @return array ['success' => bool, 'message' => string]
+     */
+    public static function addToWhitelist($pluginName, $zipPath)
+    {
+        $pluginName = (string)$pluginName;
+        if (!preg_match('/^[A-Za-z0-9_][A-Za-z0-9_\-]{0,63}$/', $pluginName)) {
+            return ['success' => false, 'message' => '插件名不合法'];
+        }
+        if (!is_file($zipPath)) {
+            return ['success' => false, 'message' => 'ZIP 文件不存在'];
+        }
+
+        $whitelist = self::getSiteWhitelist();
+        $whitelist[$pluginName] = Crypto::hashFile($zipPath);
+
+        if (!self::writeWhitelistFile(self::whitelistPath(), $whitelist)) {
+            return ['success' => false, 'message' => '白名单写入失败'];
+        }
+
+        return ['success' => true, 'message' => "已登记 {$pluginName} 到白名单"];
+    }
+
+    /**
+     * 从白名单移除一个插件
+     *
+     * @param string $pluginName
+     * @return array ['success' => bool, 'message' => string]
+     */
+    public static function removeFromWhitelist($pluginName)
+    {
+        $whitelist = self::getSiteWhitelist();
+        if (!isset($whitelist[$pluginName])) {
+            $baseline = self::readWhitelistFile(self::baselineWhitelistPath());
+            if (isset($baseline[$pluginName])) {
+                return ['success' => false, 'message' => "{$pluginName} 为内置官方白名单项，不可移除"];
+            }
+            return ['success' => false, 'message' => "白名单中不存在 {$pluginName}"];
+        }
+        unset($whitelist[$pluginName]);
+
+        if (!self::writeWhitelistFile(self::whitelistPath(), $whitelist)) {
+            return ['success' => false, 'message' => '白名单写入失败'];
+        }
+
+        return ['success' => true, 'message' => "已从白名单移除 {$pluginName}"];
+    }
+
+    /**
+     * 递归复制目录
+     *
+     * @param string $src
+     * @param string $dst
+     * @return bool
+     */
+    private static function copyDirectory($src, $dst)
+    {
+        if (!is_dir($src)) {
+            return false;
+        }
+        if (!is_dir($dst) && !@mkdir($dst, 0755, true)) {
+            return false;
+        }
+
+        $items = @scandir($src);
+        if ($items === false) {
+            return false;
+        }
+
+        foreach ($items as $item) {
+            if ($item === '.' || $item === '..') {
+                continue;
+            }
+            $s = $src . '/' . $item;
+            $d = $dst . '/' . $item;
+            if (is_dir($s)) {
+                if (!self::copyDirectory($s, $d)) {
+                    return false;
+                }
+            } else {
+                if (!@copy($s, $d)) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * 递归删除目录（用于升级失败时从备份回滚）
+     *
+     * @param string $dir
+     * @return bool
+     */
+    private static function removeDirectory($dir)
+    {
+        if (!is_dir($dir)) {
+            return true;
+        }
+
+        $items = @scandir($dir);
+        if ($items === false) {
+            return false;
+        }
+
+        foreach ($items as $item) {
+            if ($item === '.' || $item === '..') {
+                continue;
+            }
+            $path = $dir . '/' . $item;
+            if (is_dir($path)) {
+                self::removeDirectory($path);
+            } else {
+                @unlink($path);
+            }
+        }
+
+        return @rmdir($dir);
     }
 
     // ============================================================
@@ -829,6 +1624,16 @@ class PluginManager
      *   uninstall.mysql.sql  → MySQL 专用
      *   upgrade.sql          → 默认
      *   upgrade.mysql.sql    → MySQL 专用
+     *
+     * 语句切分与执行保证：
+     *   1. 逐字符扫描切分语句，正确忽略 `--`、`#` 行注释与 `/* ... *\/` 块注释，
+     *      不在字符串（'…' / "…"）、标识符（`…`）内部或注释内部错误断句；
+     *      字符串内的 `;`、注释里的 `;` 均不会被当作语句分隔符；
+     *      MySQL 版本条件注释 `/*! … *\/` 内容按可执行 SQL 原样保留。
+     *   2. 全部语句在单个事务内执行：任一语句失败即整体回滚（本方法自行开启的事务），
+     *      避免出现"建了表又插了一半数据"的半成品状态。
+     *      注意：MySQL 的 DDL（CREATE/ALTER/DROP TABLE 等）会触发隐式提交，
+     *      此类语句无法被事务回滚，属数据库层限制；数据类语句（INSERT/UPDATE 等）仍受事务保护。
      */
     private function runSqlFile($sqlFile)
     {
@@ -853,23 +1658,324 @@ class PluginManager
             return ['success' => true, 'message' => 'SQL 文件为空，跳过'];
         }
 
-        try {
-            // 替换表前缀占位符 {PREFIX} → 实际前缀
-            $prefix = defined('DB_PREFIX') ? DB_PREFIX : 'qbcms_';
-            $sql = str_replace('{PREFIX}', $prefix, $sql);
+        // 替换表前缀占位符 {PREFIX} → 实际前缀
+        $prefix = defined('DB_PREFIX') ? DB_PREFIX : 'qbcms_';
+        $sql = str_replace('{PREFIX}', $prefix, $sql);
 
-            // 分号分割多语句（简单处理，不支持含分号的字符串）
-            $statements = array_filter(array_map('trim', explode(';', $sql)));
-            foreach ($statements as $stmt) {
-                if ($stmt === '') {
-                    continue;
-                }
-                $this->db->exec($stmt);
+        $statements = $this->splitSqlStatements($sql);
+        if (empty($statements)) {
+            return ['success' => true, 'message' => 'SQL 文件无可执行语句，跳过'];
+        }
+
+        try {
+            $pdo = $this->db->getPdo();
+            // 若调用方已开启事务，则复用外部事务，不自行提交/回滚
+            $ownTransaction = !$pdo->inTransaction();
+            if ($ownTransaction) {
+                $pdo->beginTransaction();
             }
+
+            try {
+                foreach ($statements as $stmt) {
+                    $this->db->exec($stmt);
+                }
+                // MySQL 的 DDL（CREATE / ALTER / DROP 等）会隐式提交事务，PHP 8.x 下
+                // inTransaction() 随之变为 false；仅在事务仍活动时提交，避免把
+                // 「There is no active transaction」误判为 SQL 执行失败。
+                if ($ownTransaction && $pdo->inTransaction()) {
+                    $pdo->commit();
+                }
+            } catch (\Throwable $e) {
+                if ($ownTransaction && $pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $e;
+            }
+
             return ['success' => true, 'message' => 'SQL 执行成功'];
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             return ['success' => false, 'message' => $e->getMessage()];
         }
+    }
+
+    /**
+     * 收集插件升级过程中需要执行的版本化迁移脚本
+     *
+     * 约定：迁移脚本位于插件目录的 migrations/ 子目录，文件名即目标版本号：
+     *   migrations/1.1.0.sql         → 从任意 < 1.1.0 版本升级到 1.1.0 时执行
+     *   migrations/1.1.0.mysql.sql   → 上述脚本的 MySQL 专用版本（存在则优先）
+     *
+     * 选择规则：
+     *   1. 仅纳入版本号满足 version_compare(v, $oldVersion, '>')
+     *      且 version_compare(v, $newVersion, '<=') 的脚本；
+     *   2. 结果按版本号升序排序，保证逐级、顺序执行；
+     *   3. 数据库专用变体（如 .mysql.sql）仅在当前 DB_TYPE 匹配时纳入，
+     *      且当同名基脚本（1.1.0.sql）存在时以基脚本为准（由 runSqlFile 自动切换）。
+     *
+     * @param string $pluginDir  插件目录绝对路径
+     * @param string $oldVersion 已安装版本
+     * @param string $newVersion 磁盘（目标）版本
+     * @return array<int,array{version:string,file:string}> 升序迁移列表
+     */
+    private function collectUpgradeMigrations($pluginDir, $oldVersion, $newVersion)
+    {
+        $migrationsDir = $pluginDir . '/migrations';
+        if (!is_dir($migrationsDir)) {
+            return [];
+        }
+
+        $items = @scandir($migrationsDir);
+        if ($items === false) {
+            return [];
+        }
+
+        $dbType = strtolower(defined('DB_TYPE') ? (string)DB_TYPE : 'sqlite');
+        $dbTypes = ['mysql', 'mariadb', 'sqlite', 'sqlite3', 'pgsql'];
+
+        // version => ['base' => 基脚本路径|null, 'variant' => 专用脚本路径|null]
+        $found = [];
+
+        foreach ($items as $item) {
+            if ($item === '.' || $item === '..') {
+                continue;
+            }
+            $path = $migrationsDir . '/' . $item;
+            if (!is_file($path) || strtolower(substr($item, -4)) !== '.sql') {
+                continue;
+            }
+
+            // 去掉 .sql 后缀，剥离尾部的数据库类型段，得到版本号
+            $segments = explode('.', substr($item, 0, -4));
+            $variantType = null;
+            if (count($segments) > 1 && in_array(strtolower(end($segments)), $dbTypes, true)) {
+                $variantType = strtolower(array_pop($segments));
+            }
+            $version = implode('.', $segments);
+
+            // 版本号必须为纯数字点分格式
+            if (!preg_match('/^[0-9]+(\.[0-9]+)*$/', $version)) {
+                continue;
+            }
+
+            if (!isset($found[$version])) {
+                $found[$version] = ['base' => null, 'variant' => null];
+            }
+
+            if ($variantType === null) {
+                $found[$version]['base'] = $path;
+            } elseif ($variantType === $dbType) {
+                $found[$version]['variant'] = $path;
+            }
+        }
+
+        $selected = [];
+        foreach ($found as $version => $entry) {
+            // 基脚本优先；仅存在匹配当前库类型的专用脚本时退而使用它
+            $file = $entry['base'] !== null ? $entry['base'] : $entry['variant'];
+            if ($file === null) {
+                continue;
+            }
+            if (!version_compare($version, $oldVersion, '>')) {
+                continue;
+            }
+            if (!version_compare($version, $newVersion, '<=')) {
+                continue;
+            }
+            $selected[] = ['version' => (string)$version, 'file' => $file];
+        }
+
+        usort($selected, function ($a, $b) {
+            return version_compare($a['version'], $b['version']);
+        });
+
+        return $selected;
+    }
+
+    /**
+     * 将 SQL 脚本按语句可靠切分
+     *
+     * 逐字符扫描，识别并跳过：
+     *   - `-- ` 行注释（MySQL 要求 `--` 后跟空白，此处遵循该约定）
+     *   - `#` 行注释
+     *   - `/* ... *\/` 块注释
+     *   - `'...'` 单引号字符串（支持 `''` 双写与 `\'` 反斜杠转义）
+     *   - `"..."` 双引号字符串（支持 `""` 双写与 `\"` 反斜杠转义）
+     *   - `` `...` `` 反引号标识符
+     *   - `/*! ... *\/` MySQL 版本条件注释（内容视为可执行 SQL 原样保留）
+     * 只有处于上述结构之外的分号才作为语句分隔符。
+     *
+     * @param  string $sql 已完成 {PREFIX} 替换的 SQL 文本
+     * @return array<int,string> 去除注释与首尾空白后的非空语句列表
+     */
+    private function splitSqlStatements($sql)
+    {
+        $statements = [];
+        $buffer = '';
+        $len = strlen($sql);
+        $i = 0;
+
+        $inSingle = false;      // '...'
+        $inDouble = false;      // "..."
+        $inBacktick = false;    // `...`
+        $inLineComment = false; // -- 或 #
+        $inBlockComment = false;// /* ... */
+        $inExecComment = false; // /*! ... */（内容保留）
+
+        while ($i < $len) {
+            $ch = $sql[$i];
+            $next = ($i + 1 < $len) ? $sql[$i + 1] : '';
+            $after = ($i + 2 < $len) ? $sql[$i + 2] : '';
+
+            // 行注释：跳到行尾
+            if ($inLineComment) {
+                if ($ch === "\n" || $ch === "\r") {
+                    $inLineComment = false;
+                    $buffer .= $ch;
+                }
+                $i++;
+                continue;
+            }
+
+            // 块注释：整段丢弃（含换行，避免残留空白拼接两条语句）
+            if ($inBlockComment) {
+                if ($ch === '*' && $next === '/') {
+                    $inBlockComment = false;
+                    $i += 2;
+                    continue;
+                }
+                if ($ch === "\n" || $ch === "\r") {
+                    $buffer .= $ch;
+                }
+                $i++;
+                continue;
+            }
+
+            // 单引号字符串
+            if ($inSingle) {
+                $buffer .= $ch;
+                if ($ch === '\\' && $next !== '') {
+                    $buffer .= $next;
+                    $i += 2;
+                    continue;
+                }
+                if ($ch === "'") {
+                    if ($next === "'") {
+                        $buffer .= $next;
+                        $i += 2;
+                        continue;
+                    }
+                    $inSingle = false;
+                }
+                $i++;
+                continue;
+            }
+
+            // 双引号字符串
+            if ($inDouble) {
+                $buffer .= $ch;
+                if ($ch === '\\' && $next !== '') {
+                    $buffer .= $next;
+                    $i += 2;
+                    continue;
+                }
+                if ($ch === '"') {
+                    if ($next === '"') {
+                        $buffer .= $next;
+                        $i += 2;
+                        continue;
+                    }
+                    $inDouble = false;
+                }
+                $i++;
+                continue;
+            }
+
+            // 反引号标识符
+            if ($inBacktick) {
+                $buffer .= $ch;
+                if ($ch === '`') {
+                    $inBacktick = false;
+                }
+                $i++;
+                continue;
+            }
+
+            // 可执行版本注释 /*! ... */：内容原样保留（含内部分号，不切分）
+            if ($inExecComment) {
+                if ($ch === '*' && $next === '/') {
+                    $inExecComment = false;
+                    $buffer .= '*/';
+                    $i += 2;
+                    continue;
+                }
+                $buffer .= $ch;
+                $i++;
+                continue;
+            }
+
+            // 顶层：进入各类结构
+            if ($ch === "'") {
+                $inSingle = true;
+                $buffer .= $ch;
+                $i++;
+                continue;
+            }
+            if ($ch === '"') {
+                $inDouble = true;
+                $buffer .= $ch;
+                $i++;
+                continue;
+            }
+            if ($ch === '`') {
+                $inBacktick = true;
+                $buffer .= $ch;
+                $i++;
+                continue;
+            }
+            if ($ch === '-' && $next === '-') {
+                // MySQL 约定：`--` 后需跟空白或行尾才构成注释
+                if ($after === '' || $after === ' ' || $after === "\t" || $after === "\n" || $after === "\r") {
+                    $inLineComment = true;
+                    $i += 2;
+                    continue;
+                }
+            }
+            if ($ch === '#') {
+                $inLineComment = true;
+                $i++;
+                continue;
+            }
+            if ($ch === '/' && $next === '*') {
+                if ($after === '!') {
+                    $inExecComment = true;
+                    $buffer .= '/*!';
+                    $i += 3;
+                    continue;
+                }
+                $inBlockComment = true;
+                $i += 2;
+                continue;
+            }
+            if ($ch === ';') {
+                $stmt = trim($buffer);
+                if ($stmt !== '') {
+                    $statements[] = $stmt;
+                }
+                $buffer = '';
+                $i++;
+                continue;
+            }
+
+            $buffer .= $ch;
+            $i++;
+        }
+
+        $tail = trim($buffer);
+        if ($tail !== '') {
+            $statements[] = $tail;
+        }
+
+        return $statements;
     }
 
     /**
@@ -947,7 +2053,274 @@ class PluginManager
                     error_log("[QBCMS Plugin] {$name} boot failed: " . $e->getMessage());
                 }
             }
+
+            // 收取插件声明的模型与模板标签（动态内容模型断点兑现）
+            if ($pluginClass) {
+                try {
+                    self::registerPluginExtensions($name, $pluginClass);
+                } catch (\Throwable $e) {
+                    // 单个插件的扩展声明异常不中断其它插件与系统启动
+                    error_log("[QBCMS Plugin] {$name} extensions failed: " . $e->getMessage());
+                }
+            }
         }
+    }
+
+    // ============================================================
+    // 十一、插件声明的模型与模板标签接入（动态内容模型 / 字段引擎）
+    // ============================================================
+
+    /**
+     * 收取插件声明的模型与模板标签
+     *
+     * 兑现 Plugin::getModels() / Plugin::getTemplateTags() 两个此前无消费点的断点：
+     *   - 模型：交给 ModelRegistry 以运行期来源登记，之后即可用 DynamicModel 读写；
+     *   - 标签：通过 View::registerTag() 注册回调，回调转发到插件声明的标签类方法，
+     *           并把标签定义同步登记到 ModelRegistry（供标签手册/生成器消费）。
+     *
+     * 设计为静态方法：PluginManager 构造函数会连库并 ensureTable()，
+     * 静态化后验证台可在不构造 PluginManager 的前提下直接驱动本方法。
+     *
+     * 容错原则：任一插件声明非法只记日志并跳过，绝不中断系统启动。
+     *
+     * @param  string $name        插件目录名
+     * @param  object $pluginClass 插件主类实例
+     * @return array{models:array<int,string>,tags:array<int,string>} 已成功登记的名称
+     */
+    public static function registerPluginExtensions($name, $pluginClass)
+    {
+        $registered = ['models' => [], 'tags' => []];
+
+        if (!is_object($pluginClass)) {
+            return $registered;
+        }
+
+        // ---- 1. 模型定义 ----
+        if (method_exists($pluginClass, 'getModels')) {
+            $models = null;
+            try {
+                $models = $pluginClass->getModels();
+            } catch (\Throwable $e) {
+                error_log("[QBCMS Plugin] {$name} getModels failed: " . $e->getMessage());
+            }
+
+            if (is_array($models)) {
+                $registry = ModelRegistry::instance();
+                foreach ($models as $modelName => $modelDef) {
+                    if (!is_array($modelDef)) {
+                        continue;
+                    }
+                    $def = self::normalizePluginModelDef((string)$name, (string)$modelName, $modelDef);
+                    try {
+                        if ($registry->register($def, ModelRegistry::SOURCE_RUNTIME)) {
+                            $registered['models'][] = $def['name'];
+                        }
+                    } catch (\InvalidArgumentException $e) {
+                        error_log("[QBCMS Plugin] {$name} model '{$modelName}' rejected: " . $e->getMessage());
+                    } catch (\Throwable $e) {
+                        error_log("[QBCMS Plugin] {$name} model '{$modelName}' failed: " . $e->getMessage());
+                    }
+                }
+            }
+        }
+
+        // ---- 2. 模板标签定义 ----
+        if (method_exists($pluginClass, 'getTemplateTags')) {
+            $tags = null;
+            try {
+                $tags = $pluginClass->getTemplateTags();
+            } catch (\Throwable $e) {
+                error_log("[QBCMS Plugin] {$name} getTemplateTags failed: " . $e->getMessage());
+            }
+
+            if (is_array($tags)) {
+                foreach ($tags as $tagName => $tagDef) {
+                    if (!is_array($tagDef)) {
+                        continue;
+                    }
+                    try {
+                        if (self::registerPluginTemplateTag((string)$name, (string)$tagName, $tagDef)) {
+                            $registered['tags'][] = (string)$tagName;
+                        }
+                    } catch (\Throwable $e) {
+                        error_log("[QBCMS Plugin] {$name} tag '{$tagName}' failed: " . $e->getMessage());
+                    }
+                }
+            }
+        }
+
+        return $registered;
+    }
+
+    /**
+     * 归一化插件模型定义
+     *
+     * 兼容两种声明形态：
+     *   a) 完整定义：含 fields 键（数组），可自带 name/title/table/description 等；
+     *   b) 字段映射：直接给出「字段名 => 字段定义」，此时以模型键作为 name/table/title。
+     *
+     * 统一补齐：is_system=false（插件模型非系统内置）、options.managed_by=plugin:{插件名}，
+     * 便于后台识别模型来源并限制结构性改动。
+     *
+     * @param  string $pluginName 插件目录名
+     * @param  string $modelName  模型键名
+     * @param  array  $def        插件给出的定义
+     * @return array
+     */
+    private static function normalizePluginModelDef($pluginName, $modelName, array $def)
+    {
+        $name = strtolower(trim($modelName));
+
+        if (isset($def['fields']) && is_array($def['fields'])) {
+            $out = $def;
+            if (!isset($out['name']) || $out['name'] === '') {
+                $out['name'] = $name;
+            }
+            if (!isset($out['table']) || $out['table'] === '') {
+                $out['table'] = $out['name'];
+            }
+            if (!isset($out['title']) || $out['title'] === '') {
+                $out['title'] = $out['name'];
+            }
+        } else {
+            $out = [
+                'name'   => $name,
+                'title'  => $name,
+                'table'  => $name,
+                'fields' => $def,
+            ];
+        }
+
+        $out['is_system'] = false;
+        if (!isset($out['options']) || !is_array($out['options'])) {
+            $out['options'] = [];
+        }
+        $out['options']['managed_by'] = 'plugin:' . $pluginName;
+
+        return $out;
+    }
+
+    /**
+     * 注册单个插件模板标签
+     *
+     * @param  string $pluginName 插件目录名
+     * @param  string $tag        标签名（不含 qbcms: 前缀）
+     * @param  array  $def        ['class'=>'XxxTag','method'=>'parse','meta'=>[...]]
+     * @return bool 是否注册成功
+     */
+    private static function registerPluginTemplateTag($pluginName, $tag, array $def)
+    {
+        if (!preg_match('/^[a-z][a-z0-9_]{0,31}$/', $tag)) {
+            error_log("[QBCMS Plugin] {$pluginName} tag name invalid: {$tag}");
+            return false;
+        }
+
+        if (empty($def['class'])) {
+            error_log("[QBCMS Plugin] {$pluginName} tag '{$tag}' missing class");
+            return false;
+        }
+
+        $fqcn = self::resolvePluginTagClass($pluginName, (string)$def['class']);
+        if ($fqcn === null) {
+            error_log("[QBCMS Plugin] {$pluginName} tag '{$tag}' class not found: " . (string)$def['class']);
+            return false;
+        }
+
+        $method = isset($def['method']) && $def['method'] !== '' ? (string)$def['method'] : 'parse';
+
+        // View 层可能未加载（如纯 CLI/安装场景），此时只登记元数据不注册回调
+        if (!class_exists('\\qbcms\\Core\\View')) {
+            error_log("[QBCMS Plugin] {$pluginName} tag '{$tag}' skipped: View unavailable");
+            return false;
+        }
+
+        $fq = '\\' . $fqcn;
+        View::registerTag($tag, function ($content, $attrs, $data) use ($fq, $method) {
+            if (!isset(self::$pluginTagInstances[$fq])) {
+                self::$pluginTagInstances[$fq] = new $fq();
+            }
+            $handler = self::$pluginTagInstances[$fq];
+            if (!method_exists($handler, $method)) {
+                return $content;
+            }
+            $output = $handler->{$method}($content, $attrs, $data);
+            return is_string($output) ? $output : $content;
+        });
+
+        // 元数据（标签手册数据源）
+        if (isset($def['meta']) && is_array($def['meta'])) {
+            View::registerTagMeta($tag, $def['meta']);
+        }
+
+        // 同步登记到模型注册中心（供后续统一消费/生成）
+        ModelRegistry::instance()->registerTemplateTag($tag, $def, ModelRegistry::SOURCE_RUNTIME);
+
+        return true;
+    }
+
+    /**
+     * 解析插件标签类
+     *
+     * 依次尝试：
+     *   1. \qbcms\Plugin\{Camel}\{Class}
+     *   2. \qbcms\Plugin\{Camel}\Tags\{Class}
+     *   3. \qbcms\Plugin\{Camel}\tag\{Class}
+     *   4. 裸类名 / 自带命名空间（以 \ 开头时直接判定）
+     * 前三种均未命中时，交给 PluginClassLoader 定位文件后再次判定。
+     *
+     * @param  string $pluginName 插件目录名
+     * @param  string $class      插件声明的类名
+     * @return string|null 命中返回去前导反斜杠的完整类名；未命中返回 null
+     */
+    private static function resolvePluginTagClass($pluginName, $class)
+    {
+        $class = trim($class);
+        if ($class === '') {
+            return null;
+        }
+
+        // 已带命名空间：直接判定
+        if ($class[0] === '\\') {
+            return class_exists($class) ? ltrim($class, '\\') : null;
+        }
+
+        $camel = self::pluginCamelName($pluginName);
+        $candidates = [
+            '\\qbcms\\Plugin\\' . $camel . '\\' . $class,
+            '\\qbcms\\Plugin\\' . $camel . '\\Tags\\' . $class,
+            '\\qbcms\\Plugin\\' . $camel . '\\tag\\' . $class,
+            '\\' . $class,
+        ];
+
+        foreach ($candidates as $candidate) {
+            if (class_exists($candidate)) {
+                return ltrim($candidate, '\\');
+            }
+        }
+
+        // 兜底：由插件类解析器定位文件，加载后再判定一次
+        $file = PluginClassLoader::resolve('qbcms/Plugin/' . $camel . '/' . $class);
+        if ($file !== null) {
+            require_once $file;
+            foreach ($candidates as $candidate) {
+                if (class_exists($candidate)) {
+                    return ltrim($candidate, '\\');
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * 插件目录名转驼峰类名片段（editor_tinymce → EditorTinymce）
+     *
+     * @param  string $name
+     * @return string
+     */
+    private static function pluginCamelName($name)
+    {
+        return str_replace(' ', '', ucwords(str_replace(['-', '_'], ' ', (string)$name)));
     }
 
     /**
@@ -965,6 +2338,7 @@ class PluginManager
                 if (is_array($pluginMenus)) {
                     $menus[$name] = [
                         'title' => $meta['title'],
+                        'icon'  => $meta['icon'] ?? '&#128248;',
                         'items' => $pluginMenus
                     ];
                 }
@@ -987,7 +2361,14 @@ class PluginManager
             if ($pluginClass && method_exists($pluginClass, 'routes')) {
                 $pluginRoutes = $pluginClass->routes();
                 if (is_array($pluginRoutes)) {
-                    $routes = array_merge($routes, $pluginRoutes);
+                    foreach ($pluginRoutes as $route) {
+                        if (!is_array($route)) {
+                            continue;
+                        }
+                        // 附加插件目录名，供 Router 定位插件控制器
+                        $route['plugin'] = $name;
+                        $routes[] = $route;
+                    }
                 }
             }
         }

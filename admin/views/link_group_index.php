@@ -20,7 +20,7 @@ $deleted = (int)input('deleted', 0, 'get');
 <div class="page-header">
     <div class="page-header-left">
         <h2>友情链接分组</h2>
-        <p class="page-desc">管理友情链接的分组，用于前台按组展示。</p>
+        <p class="page-desc">管理友情链接的分组，用于前台按组展示。前台调用：<code>{qbcms:linklist gid="分组ID" num="10"}</code>，<code>gid="0"</code> 调用全部。</p>
     </div>
     <div class="page-header-right">
         <a href="<?php echo admin_url('LinkGroup', 'create'); ?>" class="btn btn-primary">+ 添加分组</a>
@@ -33,6 +33,7 @@ $deleted = (int)input('deleted', 0, 'get');
         <table class="data-table">
             <thead>
                 <tr>
+                    <th style="width: 70px;">ID</th>
                     <th style="width: 60px;">排序</th>
                     <th>分组名称</th>
                     <th style="width: 100px;">状态</th>
@@ -42,13 +43,14 @@ $deleted = (int)input('deleted', 0, 'get');
             <tbody>
                 <?php if (empty($groups)): ?>
                 <tr>
-                    <td colspan="4" style="text-align: center; padding: 40px; color: #999;">
+                    <td colspan="5" style="text-align: center; padding: 40px; color: #999;">
                         暂无分组，点击右上角"添加分组"创建
                     </td>
                 </tr>
                 <?php else: ?>
                     <?php foreach ($groups as $g): ?>
                     <tr>
+                        <td style="text-align: center; font-weight: 600; color: #2d5be3;"><?php echo (int)$g['id']; ?></td>
                         <td style="text-align: center;"><?php echo (int)$g['sort_order']; ?></td>
                         <td><?php echo e($g['name']); ?></td>
                         <td style="text-align: center;">

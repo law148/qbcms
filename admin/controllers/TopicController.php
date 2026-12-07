@@ -17,13 +17,29 @@ class TopicController extends Controller
     /**
      * 专题列表
      */
-    public function index() {
+public function index() {
         $topicModel = $this->model('Topic');
         $topics = $topicModel->getAll();
 
+        // 一次分组统计各专题文章数（列表不再逐行 count）
+        $articleCounts = [];
+        try {
+            $db = \qbcms\Core\Database::getInstance();
+            $rows = $db->fetchAll(
+                'SELECT topic_id, COUNT(*) AS cnt FROM ' . $db->table('articles')
+                . ' WHERE topic_id > 0 GROUP BY topic_id'
+            );
+            foreach ($rows as $row) {
+                $articleCounts[(int)$row['topic_id']] = (int)$row['cnt'];
+            }
+        } catch (\Throwable $e) {
+            $articleCounts = [];
+        }
+
         $this->adminDisplay('topic_list', [
-            'topics' => $topics,
-            'admin'  => $this->getAdmin(),
+            'topics'        => $topics,
+            'articleCounts' => $articleCounts,
+            'admin'         => $this->getAdmin(),
         ]);
     }
 
@@ -92,10 +108,15 @@ class TopicController extends Controller
             redirect(admin_url('Topic'));
         }
 
-        $topic = $topicModel->findById($id);
+$topic = $topicModel->findById($id);
         $result = $topicModel->deleteWithCheck($id);
         if ($result === true) {
             Log::record('topic', 'delete', $id, $topic['title'] ?? '');
+
+            // 静态化：专题记录已出库，传入别名以定位待删除的静态文件
+            \qbcms\Core\StaticHtml::trigger('topic', ['id' => $id, 'alias' => $topic['alias'] ?? ''], 'delete');
+            $this->clearTplCache();
+
             redirect(admin_url('Topic') . '&deleted=1');
         } else {
             redirect(admin_url('Topic') . '&error=' . urlencode($result));
@@ -114,6 +135,63 @@ class TopicController extends Controller
             }
         }
         return $templates;
+    }
+
+    /**
+     * 专题列表页模板候选（只列列表类，避免把详情模板选进聚合页）
+     */
+    private function getTopicListTemplates() {
+        $dir = TEMPLATE_PATH . '/' . site_config('template', DEFAULT_TEMPLATE);
+        return \scan_list_templates($dir, ['topic_list']);
+    }
+
+    /**
+     * 专题列表页设置（/topic/ 的封面图、SEO 与模板）
+     *
+     * 单个专题的封面与模板仍在该专题编辑页维护，这里只管聚合页本身。
+     */
+    public function settings() {
+        if (!$this->hasPermission('topic')) {
+            $this->adminDisplay('no_permission', ['admin' => $this->getAdmin()]);
+            return;
+        }
+        $this->adminDisplay('topic_settings', [
+            'pageSettings' => [
+                'image'           => (string)site_config('topic_list_image', ''),
+                'seo_title'       => (string)site_config('topic_list_seo_title', ''),
+                'seo_keywords'    => (string)site_config('topic_list_seo_keywords', ''),
+                'seo_description' => (string)site_config('topic_list_seo_description', ''),
+                'template'        => (string)site_config('topic_list_template', ''),
+            ],
+            'templates' => $this->getTopicListTemplates(),
+        ]);
+    }
+
+    /**
+     * 保存专题列表页设置
+     */
+    public function saveSettings() {
+        if (!$this->hasPermission('topic')) {
+            $this->adminDisplay('no_permission', ['admin' => $this->getAdmin()]);
+            return;
+        }
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect(admin_url('Topic'));
+        }
+        save_site_configs([
+            'topic_list_image'           => input('topic_list_image', '', 'post'),
+            'topic_list_seo_title'       => input('topic_list_seo_title', '', 'post'),
+            'topic_list_seo_keywords'    => input('topic_list_seo_keywords', '', 'post'),
+            'topic_list_seo_description' => input('topic_list_seo_description', '', 'post'),
+            'topic_list_template'        => input('topic_list_template', '', 'post'),
+        ]);
+        Log::record('topic', 'edit', 0, '专题列表页设置');
+        try {
+            \qbcms\Core\StaticHtml::trigger('topic', 0, 'edit');
+        } catch (\Throwable $e) {
+            // 静态刷新失败不影响设置保存
+        }
+        redirect(admin_url('Topic', 'settings') . '&saved=1');
     }
 
     /**
@@ -159,13 +237,20 @@ class TopicController extends Controller
             'status'      => $status,
         ];
 
-        if ($id > 0) {
+if ($id > 0) {
             $topicModel->edit($id, $data);
             Log::record('topic', 'edit', $id, $title);
+            $savedId = $id;
         } else {
             $newId = $topicModel->add($data);
             Log::record('topic', 'add', $newId, $title);
+            $savedId = (int)$newId;
         }
+
+        // 静态化：重新生成专题详情与专题列表
+        \qbcms\Core\StaticHtml::trigger('topic', $savedId, $id > 0 ? 'edit' : 'publish');
+        $this->clearTplCache();
+
         redirect(admin_url('Topic') . '&saved=1');
     }
 }

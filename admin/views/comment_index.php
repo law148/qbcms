@@ -1,6 +1,6 @@
 <?php
 /**
- * 评论列表视图
+ * 评论列表视图（含审核、管理员回复）
  *
  * 接收变量：
  * @var array $list       评论列表
@@ -14,6 +14,7 @@
 $deleted     = (int)input('deleted', 0, 'get');
 $approved    = (int)input('approved', 0, 'get');
 $unapproved  = (int)input('unapproved', 0, 'get');
+$replied     = (int)input('replied', 0, 'get');
 $errorMsg    = input('error', '', 'get');
 
 if (!function_exists('comment_page_url')) {
@@ -35,6 +36,9 @@ if (!function_exists('comment_page_url')) {
 <?php endif; ?>
 <?php if (!empty($unapproved)): ?>
 <div class="alert alert-success"><strong>✓ 操作成功！</strong> 评论已隐藏。</div>
+<?php endif; ?>
+<?php if (!empty($replied)): ?>
+<div class="alert alert-success"><strong>✓ 回复成功！</strong> 管理员回复已保存。</div>
 <?php endif; ?>
 <?php if (!empty($errorMsg)): ?>
 <div class="alert alert-error"><strong>操作失败：</strong><?php echo e($errorMsg); ?></div>
@@ -92,21 +96,23 @@ if (!function_exists('comment_page_url')) {
                 <tr>
                     <th style="width: 30px;"><input type="checkbox" id="checkAll" title="全选"></th>
                     <th style="width: 50px;">ID</th>
-                    <th style="width: 200px;">文章</th>
+                    <th style="width: 180px;">标题</th>
+                    <th style="width: 90px;">模型</th>
                     <th style="width: 100px;">昵称</th>
                     <th style="width: 100px;">会员</th>
                     <th>内容</th>
+                    <th style="width: 90px;">回复</th>
                     <th style="width: 120px;">IP</th>
                     <th style="width: 100px;">邮箱</th>
                     <th style="width: 150px;">时间</th>
                     <th style="width: 80px;">状态</th>
-                    <th style="width: 160px;">操作</th>
+                    <th style="width: 200px;">操作</th>
                 </tr>
             </thead>
             <tbody>
                 <?php if (empty($list)): ?>
                 <tr>
-                    <td colspan="11" style="text-align: center; padding: 40px; color: #999;">
+                    <td colspan="13" style="text-align: center; padding: 40px; color: #999;">
                         暂无评论
                     </td>
                 </tr>
@@ -115,13 +121,27 @@ if (!function_exists('comment_page_url')) {
                 <tr>
                     <td style="text-align: center;"><input type="checkbox" name="ids[]" value="<?php echo (int)$row['id']; ?>" class="row-check"></td>
                     <td style="text-align: center;"><?php echo (int)$row['id']; ?></td>
+                        <?php $target = (isset($row['target']) && is_array($row['target'])) ? $row['target'] : null; ?>
                         <td>
-                            <?php if (!empty($row['article_title'])): ?>
-                            <a href="<?php echo article_url($row['article_id']); ?>" target="_blank" title="<?php echo e($row['article_title']); ?>">
-                                <?php echo e(mb_substr($row['article_title'], 0, 25)); ?><?php echo mb_strlen($row['article_title']) > 25 ? '...' : ''; ?>
+                            <?php if ($target && !empty($target['resolved']) && !empty($target['url'])): ?>
+                            <a href="<?php echo e($target['url']); ?>" target="_blank" title="<?php echo e($target['title']); ?>">
+                                <?php echo e(mb_substr($target['title'], 0, 25)); ?><?php echo mb_strlen($target['title']) > 25 ? '...' : ''; ?>
                             </a>
                             <?php else: ?>
-                            <span style="color: #999;">文章已删除</span>
+                            <span style="color: #999;"><?php echo e($target ? $target['title'] : '内容已删除或不可解析'); ?></span>
+                            <?php endif; ?>
+                        </td>
+                        <td style="font-size: 12px; color: #666;">
+                            <?php
+                            $modelLabel = (string)($row['target_model_label'] ?? '—');
+                            $modelUrl   = (string)($row['target_model_url'] ?? '');
+                            ?>
+                            <?php if ($modelUrl !== ''): ?>
+                            <a href="<?php echo e($modelUrl); ?>" target="_blank" title="查看「<?php echo e($modelLabel); ?>」的内容列表"><?php echo e($modelLabel); ?></a>
+                            <?php elseif ($modelLabel === '不可归属'): ?>
+                            <span style="color: #999;" title="无法归属到现有内容模型：该评论提交时未记录模型标识，或对应模型已不存在"><?php echo e($modelLabel); ?></span>
+                            <?php else: ?>
+                            <?php echo e($modelLabel); ?>
                             <?php endif; ?>
                         </td>
                         <td><?php echo e($row['author']); ?></td>
@@ -137,6 +157,13 @@ if (!function_exists('comment_page_url')) {
                         <td style="font-size: 13px; color: #555;">
                             <?php echo e(mb_substr($row['content'], 0, 60)); ?><?php echo mb_strlen($row['content']) > 60 ? '...' : ''; ?>
                         </td>
+                        <td>
+                            <?php if (!empty($row['reply'])): ?>
+                            <span class="badge badge-success" title="<?php echo e(mb_substr($row['reply'], 0, 100)); ?>">已回复</span>
+                            <?php else: ?>
+                            <span class="badge badge-muted">未回复</span>
+                            <?php endif; ?>
+                        </td>
                         <td style="font-size: 12px; color: #999;"><?php echo e($row['ip']); ?></td>
                         <td style="font-size: 12px; color: #999;"><?php echo e($row['email'] ?: '-'); ?></td>
                         <td style="font-size: 12px; color: #999;">
@@ -150,6 +177,7 @@ if (!function_exists('comment_page_url')) {
                             <?php endif; ?>
                         </td>
                         <td class="td-actions">
+                            <a href="javascript:void(0)" onclick="toggleReplyForm(<?php echo (int)$row['id']; ?>)" class="btn-mini"><?php echo !empty($row['reply']) ? '修改回复' : '回复'; ?></a>
                             <?php if ($row['status'] == 1): ?>
                             <form method="post" action="<?php echo admin_url('Comment', 'unapprove', ['id' => $row['id']]); ?>" style="display:inline">
                                 <?php echo csrf_field(); ?>
@@ -164,6 +192,34 @@ if (!function_exists('comment_page_url')) {
                             <a href="<?php echo admin_url('Comment', 'delete', ['id' => $row['id']]); ?>"
                                class="btn-mini btn-danger-mini"
                                onclick="return confirm('确定删除这条评论吗？');">删除</a>
+                        </td>
+                    </tr>
+                    <!-- 内联回复表单 -->
+                    <tr id="reply-row-<?php echo (int)$row['id']; ?>" style="display:none;background:#f7f9fc;">
+                        <td colspan="13" style="padding: 16px 20px;">
+                            <form method="post" action="<?php echo admin_url('Comment', 'reply', ['id' => $row['id']]); ?>" class="reply-form">
+                                <div class="reply-form-header">
+                                    <strong>管理员回复</strong>
+                                    <?php if (!empty($row['reply_time'])): ?>
+                                    <?php
+                                        $replyEdited = !empty($row['reply_update_time']) && (int)$row['reply_update_time'] > (int)$row['reply_time'];
+                                        $replyMeta = '首次回复：' . date('Y-m-d H:i', $row['reply_time']);
+                                        if ($replyEdited) {
+                                            $replyMeta .= ' · 最后修改：' . date('Y-m-d H:i', $row['reply_update_time']);
+                                        }
+                                        if (!empty($row['reply_admin'])) {
+                                            $replyMeta .= ' · ' . $row['reply_admin'];
+                                        }
+                                    ?>
+                                    <span style="color:#999;font-size:12px;"><?php echo e($replyMeta); ?></span>
+                                    <?php endif; ?>
+                                </div>
+                                <textarea name="reply" rows="3" placeholder="请输入回复内容..." required maxlength="2000"><?php echo !empty($row['reply']) ? e($row['reply']) : ''; ?></textarea>
+                                <div class="reply-form-actions">
+                                    <button type="submit" class="btn btn-sm" style="background:#1a73e8;">保存回复</button>
+                                    <a href="javascript:void(0)" onclick="toggleReplyForm(<?php echo (int)$row['id']; ?>)" class="btn btn-sm" style="background:#999;text-decoration:none;">取消</a>
+                                </div>
+                            </form>
                         </td>
                     </tr>
                     <?php endforeach; ?>
@@ -198,6 +254,15 @@ if (!function_exists('comment_page_url')) {
 </div>
 <?php endif; ?>
 
+<script>
+function toggleReplyForm(id) {
+    var row = document.getElementById('reply-row-' + id);
+    if (row) {
+        row.style.display = row.style.display === 'none' ? 'table-row' : 'none';
+    }
+}
+</script>
+
 <style>
 .page-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
 .page-header h2 { font-size: 20px; color: #333; margin-bottom: 4px; }
@@ -229,7 +294,17 @@ if (!function_exists('comment_page_url')) {
 .btn-danger-mini { color: #ff4d4f; border-color: #ffccc7; }
 .btn-danger-mini:hover { background: #fff2f0; }
 
+.btn { display: inline-block; padding: 8px 18px; border: none; border-radius: 4px; color: #fff; font-size: 14px; cursor: pointer; text-decoration: none; }
+.btn:hover { opacity: 0.9; }
+.btn-sm { padding: 6px 14px; font-size: 13px; }
+
 .td-actions { white-space: nowrap; }
+
+.reply-form { display: flex; flex-direction: column; gap: 10px; }
+.reply-form-header { display: flex; gap: 12px; align-items: center; font-size: 14px; }
+.reply-form textarea { width: 100%; padding: 10px 12px; border: 1px solid #ddd; border-radius: 4px; font-size: 14px; resize: vertical; font-family: inherit; }
+.reply-form textarea:focus { border-color: #1a73e8; outline: none; }
+.reply-form-actions { display: flex; gap: 8px; }
 
 .pagination { display: flex; gap: 4px; justify-content: center; align-items: center; margin-top: 20px; }
 .page-link { padding: 6px 12px; border: 1px solid #ddd; border-radius: 4px; text-decoration: none; color: #555; font-size: 13px; }
@@ -238,10 +313,9 @@ if (!function_exists('comment_page_url')) {
 .page-info { margin-left: 12px; font-size: 13px; color: #999; }
 
 /* 批量操作栏 */
-.batch-bar { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: #f7f9fc; border-bottom: 1px solid #e8e8e8; }
+.batch-bar { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: #f7f9fc; border-bottom: 1px solid #e8e8e8; flex-wrap: wrap; }
 .batch-bar .batch-count { font-size: 13px; color: #666; margin-right: 8px; }
 .batch-form { display: inline; }
-.btn-sm { padding: 4px 12px; font-size: 12px; border-radius: 3px; border: 1px solid #ddd; cursor: pointer; }
 .btn-batch {
     display: inline-flex;
     align-items: center;

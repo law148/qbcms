@@ -45,11 +45,21 @@
 .fav-title:hover { color: #4A6CF7; }
 .fav-time { font-size: 12px; color: #999; }
 .fav-actions { display: flex; gap: 8px; flex-shrink: 0; }
+.fav-title-invalid { color: #bbb; }
+.action-invalid { font-size: 12px; color: #bbb; }
 </style>
 
 <script>
-function unfavoriteArticle(articleId, btn) {
-    if (!confirm('确定要取消收藏这篇文章吗？')) return;
+function unfavoriteArticle(btn) {
+    var id     = btn.getAttribute('data-id') || '';
+    var target = btn.getAttribute('data-target') || 'article';
+    var name   = btn.getAttribute('data-name') || '';
+    if (!id) return;
+    if (!confirm('确定要取消收藏吗？')) return;
+    var body = 'id=' + encodeURIComponent(id) + '&action=unfavorite&target=' + encodeURIComponent(target);
+    if (target === 'model' && name !== '') {
+        body += '&name=' + encodeURIComponent(name);
+    }
     var xhr = new XMLHttpRequest();
     xhr.open('POST', '/index.php?c=Article&a=favorite', true);
     xhr.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
@@ -73,6 +83,6 @@ function unfavoriteArticle(articleId, btn) {
             }
         }
     };
-    xhr.send('id=' + articleId + '&action=unfavorite');
+    xhr.send(body);
 }
 </script>

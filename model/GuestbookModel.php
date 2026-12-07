@@ -171,6 +171,38 @@ class GuestbookModel extends Model
     }
 
     /**
+     * 读取单个类别（含会员开关）
+     * @param int $id
+     * @return array|null
+     */
+    public function findCategory($id) {
+        $id = (int)$id;
+        if ($id <= 0) {
+            return null;
+        }
+        $table = $this->db->table('guestbook_category');
+        $row = $this->db->fetch("SELECT * FROM {$table} WHERE id = ?", [$id]);
+        return is_array($row) ? $row : null;
+    }
+
+    /**
+     * 检测留言分类表字段是否存在（兼容旧版本数据库未升级的场景）
+     * @param string $name
+     * @return bool
+     */
+    private function hasCategoryColumn($name) {
+        if (!preg_match('/^[a-zA-Z0-9_]+$/', $name)) {
+            return false;
+        }
+        try {
+            $this->db->fetch("SELECT {$name} FROM " . $this->db->table('guestbook_category') . " LIMIT 1", []);
+            return true;
+        } catch (\PDOException $e) {
+            return false;
+        }
+    }
+
+    /**
      * 添加类别
      * @param array $data
      * @return int
@@ -181,6 +213,10 @@ class GuestbookModel extends Model
             'sort_order'  => (int)($data['sort_order'] ?? 0),
             'status'      => isset($data['status']) ? (int)$data['status'] : 1,
         ];
+        // 会员开关：旧库缺列时静默跳过，由结构自愈补齐后再生效
+        if ($this->hasCategoryColumn('member_only')) {
+            $insert['member_only'] = !empty($data['member_only']) ? 1 : 0;
+        }
         return $this->db->insert('guestbook_category', $insert);
     }
 
@@ -191,16 +227,16 @@ class GuestbookModel extends Model
      * @return bool
      */
     public function updateCategory($id, $data) {
-        return $this->db->update(
-            'guestbook_category',
-            [
-                'name'        => trim($data['name'] ?? ''),
-                'sort_order'  => (int)($data['sort_order'] ?? 0),
-                'status'      => isset($data['status']) ? (int)$data['status'] : 1,
-            ],
-            'id = ?',
-            [(int)$id]
-        );
+        $update = [
+            'name'        => trim($data['name'] ?? ''),
+            'sort_order'  => (int)($data['sort_order'] ?? 0),
+            'status'      => isset($data['status']) ? (int)$data['status'] : 1,
+        ];
+        // 会员开关：旧库缺列时静默跳过，由结构自愈补齐后再生效
+        if ($this->hasCategoryColumn('member_only')) {
+            $update['member_only'] = !empty($data['member_only']) ? 1 : 0;
+        }
+        return $this->db->update('guestbook_category', $update, 'id = ?', [(int)$id]);
     }
 
     /**
@@ -248,6 +284,11 @@ class GuestbookModel extends Model
      */
     public function saveSettings($data) {
         foreach (self::$settingKeys as $key) {
+            // 未出现在入参里的键保持原值：留言板 SEO/封面图已改由「栏目」维护，
+            // 设置页只提交模板时，不应把已有值写成空串。
+            if (!array_key_exists($key, $data)) {
+                continue;
+            }
             $value = $data[$key] ?? '';
             $existing = $this->db->fetch(
                 "SELECT name FROM " . $this->db->table('settings') . " WHERE name = ?",

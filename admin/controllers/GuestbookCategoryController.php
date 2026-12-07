@@ -24,17 +24,25 @@ class GuestbookCategoryController extends Controller
 
         $guestbookModel = $this->model('Guestbook');
 
-        // 页面级设置
+// 页面级设置
         $settings = $guestbookModel->getSettings();
 
-        // 可用模板列表
-        $templates = $this->getTemplates();
+        // 留言板页面模板候选（只列列表类，避免把内容页模板选进留言本）
+        $tplDir = TEMPLATE_PATH . '/' . site_config('template', DEFAULT_TEMPLATE);
+        $templates = \scan_list_templates($tplDir, ['guestbook']);
 
         $this->adminDisplay('guestbook_category_index', [
             'settings'  => $settings,
             'templates' => $templates,
             'success'   => $success,
             'admin'     => $this->getAdmin(),
+            'pageSettings' => [
+                'image'           => (string)($settings['guestbook_image'] ?? ''),
+                'seo_title'       => (string)($settings['guestbook_seo_title'] ?? ''),
+                'seo_keywords'    => (string)($settings['guestbook_seo_keywords'] ?? ''),
+                'seo_description' => (string)($settings['guestbook_seo_description'] ?? ''),
+                'template'        => (string)($settings['guestbook_template'] ?? ''),
+            ],
         ]);
     }
 
@@ -77,14 +85,16 @@ class GuestbookCategoryController extends Controller
             redirect(admin_url('GuestbookCategory'));
         }
 
-        $guestbookModel = $this->model('Guestbook');
-        $guestbookModel->saveSettings([
-            'guestbook_seo_title'       => input('guestbook_seo_title', '', 'post'),
-            'guestbook_seo_keywords'    => input('guestbook_seo_keywords', '', 'post'),
-            'guestbook_seo_description' => input('guestbook_seo_description', '', 'post'),
-            'guestbook_image'           => input('guestbook_image', '', 'post'),
-            'guestbook_template'        => input('guestbook_template', '', 'post'),
-        ]);
+$guestbookModel = $this->model('Guestbook');
+        // 只提交本页表单里真实存在的字段：SEO 与封面图已改由「栏目」维护，
+        // 本页不再渲染这些输入，若照旧逐项写入空值会把已有设置清空。
+        $payload = [];
+        foreach (['guestbook_seo_title', 'guestbook_seo_keywords', 'guestbook_seo_description', 'guestbook_image', 'guestbook_template'] as $key) {
+            if (isset($_POST[$key])) {
+                $payload[$key] = input($key, '', 'post');
+            }
+        }
+        $guestbookModel->saveSettings($payload);
 
         Log::record('guestbook', 'edit', 0, '留言板页面设置');
 
@@ -95,9 +105,11 @@ class GuestbookCategoryController extends Controller
      * 添加类别
      */
     public function add() {
-        $name = trim(input('name', '', 'post'));
+$name = trim(input('name', '', 'post'));
         $sortOrder = (int)input('sort_order', 0, 'post');
         $status = (int)input('status', 1, 'post');
+        // 会员开关：仅会员可留言的分类
+        $memberOnly = (int)input('member_only', 0, 'post');
 
         if (empty($name)) {
             redirect(admin_url('GuestbookCategory', 'categoryList', ['error' => urlencode('类别名称不能为空')]));
@@ -105,9 +117,10 @@ class GuestbookCategoryController extends Controller
 
         $guestbookModel = $this->model('Guestbook');
         $guestbookModel->addCategory([
-            'name'       => $name,
-            'sort_order' => $sortOrder,
-            'status'     => $status,
+            'name'        => $name,
+            'sort_order'  => $sortOrder,
+            'status'      => $status,
+            'member_only' => $memberOnly,
         ]);
 
         redirect(admin_url('GuestbookCategory', 'categoryList') . '&success=1');
@@ -122,9 +135,11 @@ class GuestbookCategoryController extends Controller
             redirect(admin_url('GuestbookCategory', 'categoryList'));
         }
 
-        $name = trim(input('name', '', 'post'));
+$name = trim(input('name', '', 'post'));
         $sortOrder = (int)input('sort_order', 0, 'post');
         $status = (int)input('status', 1, 'post');
+        // 会员开关：仅会员可留言的分类
+        $memberOnly = (int)input('member_only', 0, 'post');
 
         if (empty($name)) {
             redirect(admin_url('GuestbookCategory', 'categoryList', ['error' => urlencode('类别名称不能为空')]));
@@ -132,9 +147,10 @@ class GuestbookCategoryController extends Controller
 
         $guestbookModel = $this->model('Guestbook');
         $guestbookModel->updateCategory($id, [
-            'name'       => $name,
-            'sort_order' => $sortOrder,
-            'status'     => $status,
+            'name'        => $name,
+            'sort_order'  => $sortOrder,
+            'status'      => $status,
+            'member_only' => $memberOnly,
         ]);
 
         redirect(admin_url('GuestbookCategory', 'categoryList') . '&success=1');

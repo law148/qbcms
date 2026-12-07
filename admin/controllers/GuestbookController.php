@@ -84,7 +84,11 @@ class GuestbookController extends Controller
                 Log::record('guestbook', 'delete', $id, mb_substr($entry['content'] ?? '', 0, 50));
                 $count++;
             }
-        }
+}
+
+        // 静态化：留言列表变更后刷新留言板静态页
+        \qbcms\Core\StaticHtml::trigger('guestbook', null, 'delete');
+        $this->clearTplCache();
 
         redirect(admin_url('Guestbook') . '&deleted=' . $count);
     }
@@ -108,7 +112,11 @@ class GuestbookController extends Controller
         foreach ($ids as $id) {
             $guestbookModel->updateById($id, ['status' => $status]);
             Log::record('guestbook', 'audit', $id, '状态改为 ' . $status);
-        }
+}
+
+        // 静态化：审核结果影响展示内容，刷新留言板静态页
+        \qbcms\Core\StaticHtml::trigger('guestbook', null, 'publish');
+        $this->clearTplCache();
 
         redirect(admin_url('Guestbook') . ($status == 1 ? '&approved=' : '&unapproved=') . count($ids));
     }
@@ -126,8 +134,12 @@ class GuestbookController extends Controller
         }
 
         $guestbookModel = $this->model('Guestbook');
-        $guestbookModel->updateById($id, ['status' => 1]);
+$guestbookModel->updateById($id, ['status' => 1]);
         Log::record('guestbook', 'audit', $id, '审核通过');
+
+        \qbcms\Core\StaticHtml::trigger('guestbook', null, 'publish');
+        $this->clearTplCache();
+
         redirect(admin_url('Guestbook') . '&approved=1');
     }
 
@@ -144,8 +156,12 @@ class GuestbookController extends Controller
         }
 
         $guestbookModel = $this->model('Guestbook');
-        $guestbookModel->updateById($id, ['status' => 0]);
+$guestbookModel->updateById($id, ['status' => 0]);
         Log::record('guestbook', 'audit', $id, '取消审核');
+
+        \qbcms\Core\StaticHtml::trigger('guestbook', null, 'publish');
+        $this->clearTplCache();
+
         redirect(admin_url('Guestbook') . '&unapproved=1');
     }
 
@@ -164,15 +180,29 @@ class GuestbookController extends Controller
             redirect(admin_url('Guestbook') . '&error=' . urlencode('回复内容不能为空'));
         }
 
-        $guestbookModel = $this->model('Guestbook');
+$guestbookModel = $this->model('Guestbook');
         $admin = $this->getAdmin();
-        $guestbookModel->updateById($id, [
-            'reply'       => $safeReply,
-            'reply_time'  => time(),
-            'reply_admin' => $admin['username'] ?? '管理员',
-        ]);
 
-        Log::record('guestbook', 'edit', $id, '回复留言');
+        // reply_time 语义为「首次回复时间」，作为回复时效的判定基准：仅首次回复时写入，此后修改不再改动；
+        // 「最后修改时间」由 reply_update_time 单独记录，每次保存都刷新，两者互不覆盖。
+        $row = $guestbookModel->findById($id);
+        $now = time();
+        $data = [
+            'reply'             => $safeReply,
+            'reply_update_time' => $now,
+            'reply_admin'       => $admin['username'] ?? '管理员',
+        ];
+        if (empty($row['reply_time'])) {
+            $data['reply_time'] = $now;
+        }
+
+        $guestbookModel->updateById($id, $data);
+
+Log::record('guestbook', 'edit', $id, '回复留言');
+
+        \qbcms\Core\StaticHtml::trigger('guestbook', null, 'edit');
+        $this->clearTplCache();
+
         redirect(admin_url('Guestbook') . '&replied=1');
     }
 

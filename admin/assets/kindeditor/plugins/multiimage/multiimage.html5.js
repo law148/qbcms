@@ -34,7 +34,8 @@
         var self = this, name = 'multiimage',
             uploadJson = K.undef(self.uploadJson, self.basePath + 'php/upload_json.php'),
             imgPath = self.pluginsPath + 'multiimage/images/',
-            imageSizeLimit = K.undef(self.imageSizeLimit, '1MB'),
+            // 默认上限与服务端「图片源文件上限」保持一致：大图先上传，由服务端自动压缩后再落盘
+            imageSizeLimit = K.undef(self.imageSizeLimit, '25MB'),
             imageFileTypes = K.undef(self.imageFileTypes, '*.jpg;*.jpeg;*.gif;*.png;*.bmp'),
             imageUploadLimit = K.undef(self.imageUploadLimit, 20),
             filePostName = K.undef(self.filePostName, 'imgFile'),
@@ -153,18 +154,34 @@
                 .appendTo(bodyDiv);
 
             /* ---------- 选择文件 ---------- */
+            /* A 方案：选择时一次性预检数量上限，超出的部分忽略、只汇总提示一次。
+               原实现逐张判断，选 N(>上限) 张时第 (上限+1)..N 张会各弹一次同一句 alert；
+               原生 alert 阻塞 JS 线程与重绘，连续弹窗使底层列表看起来"点了没反应"。 */
             fileInput.change(function () {
-                var files = this.files;
-                for (var i = 0; i < files.length; i++) {
+                var files = this.files,
+                    remaining = imageUploadLimit - queue.length,
+                    accepted, ignored, i;
+                if (remaining < 0) {
+                    remaining = 0;
+                }
+                accepted = files.length > remaining ? remaining : files.length;
+                ignored = files.length - accepted;
+                for (i = 0; i < accepted; i++) {
                     addFile(files[i]);
+                }
+                if (ignored > 0) {
+                    alert(
+                        lang.queueLimitExceeded +
+                        '最多允许 ' + imageUploadLimit + ' 张：本次已加入 ' + accepted +
+                        ' 张，另有 ' + ignored + ' 张未加入。'
+                    );
                 }
                 this.value = '';
             });
 
             function addFile(file) {
-                // 数量上限
+                // 数量上限：由选择时统一预检，这里只做静默兜底，不再逐张弹提示
                 if (queue.length >= imageUploadLimit) {
-                    alert(lang.queueLimitExceeded);
                     return;
                 }
                 // 扩展名限制
@@ -436,7 +453,10 @@
         self.clickToolbar(name, function () {
             self.plugin.multiImageDialog({
                 clickFn: function (urlList) {
-                    if (urlList.length === 0) {
+                    /* C 方案：无已上传图片时给出明确提示，避免点「全部插入」毫无响应
+                       （常见于图片只入队、未点「开始上传」的情形） */
+                    if (!urlList || urlList.length === 0) {
+                        alert('还没有已上传的图片。请先点击「选择图片」添加图片，再点击「开始上传」，上传完成后再点「全部插入」。');
                         return;
                     }
                     K.each(urlList, function (i, data) {

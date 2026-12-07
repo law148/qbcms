@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{var:title} - {qbcms:site_name}</title>
+<meta name="keywords" content="{qbcms:site_keywords}">
+<meta name="description" content="{var:item.summary}">
+<meta property="og:type" content="article">
+<meta property="og:title" content="{var:title}">
+<meta property="og:description" content="{var:item.summary}">
+<link rel="canonical" href="{qbcms:page_url}">
+{raw:breadcrumb_schema}
+<link rel="icon" type="image/x-icon" href="/favicon.ico">
+<link rel="stylesheet" href="/template/default/css/style.css">
+<style>
+/* ===== 招聘详情页 · 精简版 ===== */
+.job-detail-wrap { padding: 4px 0 12px; }
+
+.job-hero {
+    background: #fff;
+    border: 1px solid #eceef2;
+    border-radius: 10px;
+    padding: 24px 26px;
+    margin-bottom: 18px;
+}
+.job-hero h1 {
+    font-size: 24px;
+    line-height: 1.4;
+    color: #22262e;
+    font-weight: 700;
+    margin: 0 0 12px;
+}
+.job-hero-badges { display: flex; gap: 8px; margin-bottom: 10px; }
+.job-hero-badges .hb {
+    display: none;
+    padding: 2px 10px;
+    font-size: 12px;
+    line-height: 1.8;
+    border-radius: 4px;
+}
+.job-hero-badges .hb-recommend { color: #fff; background: #4A6CF7; }
+.job-hero-badges .hb-top { color: #d96b16; background: #fff2e8; }
+.job-hero-badges .hb.on { display: inline-block; }
+
+.job-summary {
+    font-size: 14px;
+    color: #6b7280;
+    line-height: 1.8;
+    margin: 0 0 16px;
+}
+
+.job-salary-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+    background: #f7f9ff;
+    border-radius: 8px;
+    padding: 16px 20px;
+    margin-bottom: 16px;
+}
+.job-salary-bar .salary-now {
+    color: #e8452c;
+    font-weight: 700;
+    font-size: 24px;
+    line-height: 1.2;
+}
+.job-salary-bar .salary-now.salary-empty { color: #99a0ac; font-size: 20px; font-weight: 500; }
+.job-salary-bar .deadline-tag {
+    font-size: 13px;
+    color: #6b7280;
+    background: #fff;
+    border: 1px solid #eceef2;
+    border-radius: 4px;
+    padding: 4px 12px;
+}
+.job-salary-bar .deadline-tag.soon { color: #d93025; border-color: #ffd9d4; background: #fff6f5; }
+
+.job-facts {
+    display: flex;
+    flex-wrap: wrap;
+    margin: 0 0 18px;
+}
+.job-facts .fact {
+    width: 50%;
+    box-sizing: border-box;
+    padding: 11px 0;
+    border-bottom: 1px dashed #f0f2f5;
+    font-size: 14px;
+    line-height: 1.7;
+}
+.job-facts .fact-full { width: 100%; }
+.job-facts .fact-label { color: #99a0ac; margin-right: 12px; }
+.job-facts .fact-value { color: #333; white-space: pre-line; }
+
+.job-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.job-actions .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 120px;
+    height: 44px;
+    padding: 0 24px;
+    border-radius: 6px;
+    font-size: 15px;
+    line-height: 1;
+    text-decoration: none;
+    transition: background .2s, border-color .2s, color .2s;
+}
+.job-actions .btn-primary {
+    background: #4A6CF7;
+    color: #fff;
+    border: 1px solid #4A6CF7;
+    box-shadow: 0 4px 12px rgba(74, 108, 247, .25);
+}
+.job-actions .btn-primary:hover { background: #3b5de7; border-color: #3b5de7; color: #fff; }
+.job-actions .btn-outline {
+    background: #fff;
+    color: #4A6CF7;
+    border: 1px solid #4A6CF7;
+}
+.job-actions .btn-outline:hover { background: #f0f4ff; }
+.job-actions .btn-ghost {
+    background: #fff;
+    color: #6b7280;
+    border: 1px solid #dcdfe6;
+}
+.job-actions .btn-ghost:hover { color: #4A6CF7; border-color: #cdd8ff; }
+
+.job-block {
+    background: #fff;
+    border: 1px solid #eceef2;
+    border-radius: 10px;
+    padding: 22px 26px;
+    margin-bottom: 18px;
+}
+.job-block .section-header {
+    border-bottom: 2px solid #4A6CF7;
+    margin-bottom: 16px;
+    padding-bottom: 10px;
+}
+.job-block .section-header h2 { font-size: 18px; color: #333; margin: 0; }
+.job-block-body { font-size: 15px; line-height: 1.9; color: #333; }
+.job-block-body img { max-width: 100%; border-radius: 6px; }
+
+.job-contact-list { display: flex; flex-direction: column; gap: 10px; font-size: 14px; color: #333; }
+.job-contact-list .citem { display: flex; gap: 12px; }
+.job-contact-list .clabel { width: 84px; color: #99a0ac; flex-shrink: 0; }
+.job-contact-list a { color: #4A6CF7; }
+
+.job-page-nav {
+    background: #fff;
+    border: 1px solid #eceef2;
+    border-radius: 10px;
+    padding: 16px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    font-size: 14px;
+}
+.job-page-nav a { color: #4A6CF7; }
+.job-page-nav a:hover { text-decoration: underline; }
+.job-page-nav .no-link { color: #b0b6c1; }
+
+@media (max-width: 768px) {
+    .job-hero { padding: 18px; }
+    .job-hero h1 { font-size: 20px; }
+    .job-facts .fact { width: 100%; }
+    .job-block { padding: 18px; }
+}
+</style>
+</head>
+<body>
+
+{include:header.html}
+
+<!-- ===== 面包屑导航 ===== -->
+<div class="breadcrumb-wrap">
+    <div class="container">
+        <div class="breadcrumb">
+            {raw:breadcrumb}
+        </div>
+    </div>
+</div>
+
+<!-- ===== 招聘详情页 ===== -->
+<div class="main">
+    <div class="container">
+        <div class="content job-detail-wrap">
+
+            <!-- 岗位概览 -->
+            <div class="job-hero">
+                <div class="job-hero-badges">
+                    <span class="hb hb-top" data-on="{var:item.is_top}">置顶</span>
+                    <span class="hb hb-recommend" data-on="{var:item.is_recommend}">推荐</span>
+                </div>
+                <h1>{var:title}</h1>
+
+                <p class="job-summary">{var:item.summary}</p>
+
+                <div class="job-salary-bar">
+                    <span class="salary-now" id="jobSalary" data-salary="{var:item.salary}">{var:item.salary}</span>
+                    <span class="deadline-tag" id="jobDeadline" data-end="{var:item.end_time}">报名截止 {var:item.end_time}</span>
+                </div>
+
+                <div class="job-facts">
+                    <div class="fact" data-row="{var:item.dept}"><span class="fact-label">所属部门</span><span class="fact-value">{var:item.dept}</span></div>
+                    <div class="fact" data-row="{var:item.work_addr}"><span class="fact-label">工作地点</span><span class="fact-value">{var:item.work_addr}</span></div>
+                    <div class="fact" data-row="{var:item.job_type}"><span class="fact-label">用工性质</span><span class="fact-value">{var:item.job_type}</span></div>
+                    <div class="fact" data-row="{var:item.recruit_num}"><span class="fact-label">招聘人数</span><span class="fact-value">{var:item.recruit_num} 人</span></div>
+                    <div class="fact" data-row="{var:item.education}"><span class="fact-label">学历要求</span><span class="fact-value">{var:item.education}</span></div>
+                    <div class="fact" data-row="{var:item.experience}"><span class="fact-label">工作经验</span><span class="fact-value">{var:item.experience}</span></div>
+                    <div class="fact fact-full" data-row="{var:item.major}"><span class="fact-label">专业要求</span><span class="fact-value">{var:item.major}</span></div>
+                </div>
+
+                <div class="job-actions">
+                    <a class="btn btn-primary" id="btnApplyOnline" href="/business/form?biz_type=job_apply&amp;target_id={var:item.id}">在线投递简历</a>
+                    <a class="btn btn-outline" id="btnApplyCall" href="tel:{var:item.contact_phone}">电话咨询</a>
+                    <a class="btn btn-ghost" href="javascript:history.back();">返回列表</a>
+                </div>
+            </div>
+
+            <!-- 岗位职责 -->
+            <div class="job-block" id="blockDuty">
+                <div class="section-header"><h2>岗位职责</h2></div>
+                <div class="job-block-body">{raw:item.job_duty}</div>
+            </div>
+
+            <!-- 任职条件 -->
+            <div class="job-block" id="blockRequire">
+                <div class="section-header"><h2>任职条件</h2></div>
+                <div class="job-block-body">{raw:item.job_require}</div>
+            </div>
+
+            <!-- 应聘方式 -->
+            <div class="job-block" id="blockContact">
+                <div class="section-header"><h2>应聘方式</h2></div>
+                <div class="job-contact-list">
+                    <div class="citem" id="rowOnline"><span class="clabel">在线投递</span><span><a href="/business/form?biz_type=job_apply&amp;target_id={var:item.id}">填写并提交应聘信息（可上传简历附件）</a></span></div>
+                    <div class="citem" id="rowEmail"><span class="clabel">投递邮箱</span><span><a href="mailto:{var:item.apply_email}">{var:item.apply_email}</a></span></div>
+                    <div class="citem" id="rowPhone"><span class="clabel">联系电话</span><span><a href="tel:{var:item.contact_phone}">{var:item.contact_phone}</a></span></div>
+                    <div class="citem" id="rowEnd"><span class="clabel">报名截止</span><span>{var:item.end_time}</span></div>
+                    <div class="citem" id="rowTime"><span class="clabel">发布时间</span><span>{var:item.time}</span></div>
+                </div>
+            </div>
+
+            <!-- 上一篇 / 下一篇 -->
+            <div class="job-page-nav">
+                <div class="prev">
+                    {if $prev_url}<span>上一个岗位：</span><a href="{var:prev_url}">{var:prev_title}</a>{else}<span class="no-link">上一个岗位：没有了</span>{/if}
+                </div>
+                <div class="next">
+                    {if $next_url}<span>下一个岗位：</span><a href="{var:next_url}">{var:next_title}</a>{else}<span class="no-link">下一个岗位：没有了</span>{/if}
+                </div>
+            </div>
+
+        </div>
+    </div>
+</div>
+
+{include:footer.html}
+
+<script>
+// 招聘详情：空值兜底
+(function () {
+    function blank(v) { return !v || v.trim() === '' || v.trim() === 'null'; }
+
+    // 角标：未开启直接移除
+    document.querySelectorAll('.job-hero-badges .hb').forEach(function (b) {
+        if ((b.getAttribute('data-on') || '').trim() === '1') { b.classList.add('on'); }
+        else { b.remove(); }
+    });
+
+    // 薪资为空 → 面议；未带单位补「元/月」
+    var salary = document.getElementById('jobSalary');
+    if (salary) {
+        var s = (salary.getAttribute('data-salary') || '').trim();
+        if (blank(s)) {
+            salary.textContent = '面议';
+            salary.classList.add('salary-empty');
+        } else if (!/月/.test(s)) {
+            salary.textContent = s + ' 元/月';
+        }
+    }
+
+    // 报名截止：过期 / 7 天内标红
+    var dl = document.getElementById('jobDeadline');
+    if (dl) {
+        var end = (dl.getAttribute('data-end') || '').trim();
+        if (blank(end)) {
+            dl.style.display = 'none';
+        } else {
+            var endDate = new Date(end.replace(/-/g, '/'));
+            var days = Math.ceil((endDate - new Date()) / 86400000);
+            if (!isNaN(days)) {
+                if (days < 0) { dl.textContent = '报名已截止'; dl.classList.add('soon'); }
+                else if (days <= 7) { dl.classList.add('soon'); }
+            }
+        }
+    }
+
+    // 信息行空值隐藏
+    document.querySelectorAll('.job-facts .fact').forEach(function (row) {
+        var v = (row.getAttribute('data-row') || '').trim();
+        if (blank(v)) { row.style.display = 'none'; }
+        if (row.querySelector('.fact-label') && row.querySelector('.fact-label').textContent === '招聘人数') {
+            var n = parseInt(v, 10);
+            if (isNaN(n) || n <= 0) { row.style.display = 'none'; }
+        }
+    });
+
+    // 应聘方式空值隐藏 + 对应按钮兜底
+    [['rowPhone', 'btnApplyCall']].forEach(function (t) {
+        var row = document.getElementById(t[0]);
+        var btn = document.getElementById(t[1]);
+        if (row) {
+            var val = row.querySelector('span:last-child');
+            if (!val || blank(val.textContent)) { row.style.display = 'none'; }
+        }
+        if (btn) {
+            var href = (btn.getAttribute('href') || '').replace(/^(mailto:|tel:)/, '');
+            if (blank(href) || href === 'null') { btn.style.display = 'none'; }
+        }
+    });
+
+    // 职责 / 条件为空隐藏
+    ['blockDuty', 'blockRequire'].forEach(function (id) {
+        var block = document.getElementById(id);
+        if (!block) return;
+        var body = block.querySelector('.job-block-body');
+        if (!body || blank(body.textContent.replace(/\s/g, ''))) { block.style.display = 'none'; }
+    });
+})();
+</script>
+
+</body>
+</html>

@@ -10,6 +10,7 @@ require_once __DIR__ . '/Helper/String.php';
 require_once __DIR__ . '/Helper/View.php';
 require_once __DIR__ . '/Helper/Database.php';
 require_once __DIR__ . '/Helper/Auth.php';
+require_once __DIR__ . '/Helper/Admin.php';
 require_once __DIR__ . '/Helper/Upload.php';
 
 /**

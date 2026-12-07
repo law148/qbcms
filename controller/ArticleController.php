@@ -1,12 +1,15 @@
 <?php
 namespace controller;
 
+use qbcms\Core\ContentCapabilities;
 use qbcms\Core\Controller;
 use qbcms\Core\Captcha;
+use qbcms\Core\DynamicModel;
 
 /**
  * 前台文章页控制器
- * URL: /article-1.html 或 index.php?c=Article&a=index&id=1
+ * URL: /{栏目别名}/{id}.html（如 /news/1.html）或 index.php?c=Article&a=index&id=1
+ * 兼容：旧地址 /article-{id}.html 由 Router 301 重定向到栏目地址。
  */
 class ArticleController extends Controller
 {
@@ -20,6 +23,13 @@ class ArticleController extends Controller
         $article = $articleModel->findById($id);
 
         if (!$article || $article['status'] != 1) {
+            $this->show404();
+        }
+
+        // 栏目作用域：由 /{栏目别名}/{id}.html 传入，归属不符按越权处理
+        $scopeCatId = (int)input('category_id', 0, 'get');
+        if ($scopeCatId > 0 && (int)$article['category_id'] > 0
+            && (int)$article['category_id'] !== $scopeCatId) {
             $this->show404();
         }
 
@@ -133,11 +143,17 @@ class ArticleController extends Controller
         }
 
         // ===== 会员专属文章权限控制：非会员不返回正文（防源码泄露） =====
-        // member_only=1 且未登录时，物理截断 content 字段，
-        // 确保正文不出现在 HTML 源码中；模板层据标志显示登录提示，
-        // JS 端另有 Api::articleContent 做二次权限校验（动态注入）。
+        // 生效域有两层，取并集：记录级 member_only（单篇）与栏目级 member_read（整栏目）。
+        // 栏目级只限制详情正文，列表、搜索、标签与站点地图的收录口径不变（仍照常展示）。
+        // 受限且未登录时物理截断 content 字段，确保正文不出现在 HTML 源码中；
+        // 模板层据标志显示登录提示，JS 端另有 Api::articleContent 做二次权限校验（动态注入）。
         $memberRestricted = false;
-        if (!empty($article['member_only']) && !member_is_logged_in()) {
+        // 受限判定与 Api::articleContent 同口径：记录级 member_only 恒生效，
+        // 栏目层按「开关 + 人群（角色白名单）」判定（任一层受限即受限）。
+        $memberOnly       = ContentCapabilities::articleRestricted($article, $category) ? 1 : 0;
+        // 回写有效值：模板 data-member-only 与前端二次校验闸门据此判断
+        $article['member_only'] = $memberOnly;
+        if ($memberOnly) {
             $memberRestricted = true;
             $article['content'] = '';
         }
@@ -147,7 +163,7 @@ class ArticleController extends Controller
         // 静态生成（StaticHtml 注入 _static_generate）且文章为会员专属时，
         // 骨架 HTML 不含正文，由前端 JS 调用 Api::articleContent 动态注入。
         $isStaticGen    = !empty($_GET['_static_generate']);
-        $isMemberArticle = !empty($article['member_only']);
+        $isMemberArticle = ($memberOnly === 1);
         $staticMemberLoading = $isStaticGen && $isMemberArticle;
 
         // 加载评论列表
@@ -236,12 +252,24 @@ class ArticleController extends Controller
     }
 
     /**
-     * 处理评论提交
+     * 处理评论提交（多态：target=article|model）
+     *
+     * @param int    $targetId 目标 ID（article_id 列承载通用目标 ID）
+     * @param string $target   目标类型（article / model）
      * @return string|true 错误信息或 true 表示成功
      */
-    private function handleComment($articleId) {
+    private function handleComment($targetId, $target = 'article', $modelKey = '') {
         if (session_status() === PHP_SESSION_NONE) {
             session_start();
+        }
+        $target   = ($target === '') ? 'article' : (string)$target;
+        $targetId = (int)$targetId;
+
+        // 目标模型标识：仅模型目标写入，非法值与其它目标一律空串
+        // （早于本列的历史行无法解析，不按记录 ID 猜测模型）
+        $modelKey = strtolower(trim((string)$modelKey));
+        if ($target !== 'model' || !preg_match('/^[a-z][a-z0-9_]{0,63}$/', $modelKey)) {
+            $modelKey = '';
         }
 
         $author  = input('author', '', 'post');
@@ -295,7 +323,9 @@ class ArticleController extends Controller
 
         $commentModel = $this->model('Comment');
         $newId = $commentModel->addComment([
-            'article_id' => $articleId,
+            'article_id'  => $targetId,
+            'target_type' => $target,
+            'target_key'  => $modelKey,
             'author'     => $author,
             'email'      => $email,
             'content'    => $content,
@@ -304,7 +334,9 @@ class ArticleController extends Controller
         ]);
 
         // Hook：评论提交成功
-        hook('comment.after_add', $newId, $articleId, [
+        hook('comment.after_add', $newId, $targetId, [
+            'target_type' => $target,
+            'target_key'  => $modelKey,
             'author'     => $author,
             'email'      => $email,
             'content'    => $content,
@@ -316,10 +348,24 @@ class ArticleController extends Controller
         $adminEmail = site_config('notify_admin_email', '');
         if (site_config('notify_new_comment', '0') === '1' && !empty($adminEmail)) {
             $articleTitle = '';
-            $artModel = $this->model('Article');
-            $artInfo = $artModel->findById($articleId);
-            if ($artInfo) {
-                $articleTitle = $artInfo['title'];
+            if ($target === 'model') {
+                // 自定义模型内容：取模型记录标题作为通知上下文
+                try {
+                    $name = strtolower(trim((string)input('name', '', 'post')));
+                    $mTable = DynamicModel::of($name)->fullTable();
+                    $artInfo = $this->db->fetch("SELECT * FROM {$mTable} WHERE id = ?", [$targetId]);
+                    if (is_array($artInfo)) {
+                        $articleTitle = (string)($artInfo['title'] ?? ($artInfo['name'] ?? ''));
+                    }
+                } catch (\Throwable $e) {
+                    $articleTitle = '';
+                }
+            } else {
+                $artModel = $this->model('Article');
+                $artInfo = $artModel->findById($targetId);
+                if ($artInfo) {
+                    $articleTitle = $artInfo['title'];
+                }
             }
             // 多邮箱解析：支持逗号、分号、换行分隔
             $emails = array_filter(array_map('trim', preg_split('/[\r\n,;]+/', $adminEmail)));
@@ -336,7 +382,89 @@ class ArticleController extends Controller
             }
         }
 
+        // 新评论短信提醒管理员（开关、管理员手机号均由 Sms 内部判断，未开启时静默跳过）
+        \qbcms\Core\Sms::notifyAdmin(
+            '新评论：' . mb_substr($author, 0, 12) . ' — ' . mb_substr(preg_replace('/\s+/u', ' ', $content), 0, 40),
+            'sms_admin_comment'
+        );
+
         return true;
+    }
+
+    /**
+     * 评论提交 API（AJAX JSON，多态）
+     *
+     * POST 参数：id=目标ID, target=article|model（model 另带 name=模型标识）,
+     *            author、email、content、captcha（启用验证码时）
+     *
+     * 说明：与文章页表单提交共用同一校验管线（验证码 / 敏感词 / 审核开关），
+     *       静态页评论区通过本接口提交，避免向静态 .html 文件 POST。
+     */
+    public function comment() {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            $this->json(['success' => false, 'message' => '请求方式不正确'], 405);
+        }
+
+        $targetId = (int)input('id', 0, 'post');
+        $target   = strtolower(trim((string)input('target', 'article', 'post')));
+
+        if ($targetId <= 0) {
+            $this->json(['success' => false, 'message' => '参数错误']);
+        }
+        if ($target === '') {
+            $target = 'article';
+        }
+        if (!in_array($target, ['article', 'model'], true)) {
+            $this->json(['success' => false, 'message' => '不支持的类型']);
+        }
+
+        if ($target === 'model') {
+            $name = strtolower(trim((string)input('name', '', 'post')));
+            if ($name === '') {
+                $this->json(['success' => false, 'message' => '参数错误']);
+            }
+            try {
+                $model = DynamicModel::of($name);
+            } catch (\Throwable $e) {
+                $this->json(['success' => false, 'message' => '模型不存在']);
+            }
+            $table = $model->fullTable();
+            $row   = $this->db->fetch("SELECT * FROM {$table} WHERE id = ?", [$targetId]);
+            if (!$row || (isset($row['status']) && (int)$row['status'] !== 1)) {
+                $this->json(['success' => false, 'message' => '内容不存在或已下架']);
+            }
+
+            // ===== 评论门控（模型能力：允许评论 + 主体维度）=====
+            // 位置固定在模型校验通过之后、handleComment() 调用之前：
+            // handleComment() 内的会员权限校验只对已登录会员生效，游客走匿名分支不经过该处，
+            // 若把拦截写进会员分支会漏拦游客；放在这里对会员与游客统一生效。
+            // 作用范围限定 target=model；target=article 由既有全局设置控制，不在本块范围。
+            $capOptions = $model->options();
+            if (!ContentCapabilities::enabled($capOptions, 'feature_comment')) {
+                $this->json(['success' => false, 'message' => '该内容已关闭评论']);
+            }
+            if (!ContentCapabilities::audienceAllows($capOptions, 'feature_comment')) {
+                $this->json([
+                    'success'  => false,
+                    'message'  => ContentCapabilities::audienceDenyMessage($capOptions, 'feature_comment'),
+                    'need_login' => !member_is_logged_in(),
+                ]);
+            }
+        } else {
+            $articleModel = $this->model('Article');
+            $article = $articleModel->findById($targetId);
+            if (!$article || $article['status'] != 1) {
+                $this->json(['success' => false, 'message' => '文章不存在或已下架']);
+            }
+        }
+
+        $result = $this->handleComment($targetId, $target, $target === 'model' ? $name : '');
+        if ($result === true) {
+            $audit = site_config('comment_audit', '0');
+            $msg = ($audit === '1' || $audit === 1) ? '评论已提交，审核通过后显示' : '评论发表成功！';
+            $this->json(['success' => true, 'message' => $msg]);
+        }
+        $this->json(['success' => false, 'message' => $result]);
     }
 
     /**
@@ -344,7 +472,7 @@ class ArticleController extends Controller
      * 游客：按 IP 每天限 1 次点赞（不可取消）
      * 会员：可点赞/取消点赞/重新点赞，不受时间限制
      *
-     * POST 参数：id=文章ID, action=like|unlike
+     * POST 参数：id=目标ID, action=like|unlike, target=article|model（model 另带 name=模型标识）
      */
     public function like() {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -353,16 +481,41 @@ class ArticleController extends Controller
 
         $articleId = (int)input('id', 0, 'post');
         $action    = input('action', 'like', 'post');
+        $target    = strtolower(trim((string)input('target', 'article', 'post')));
 
         if ($articleId <= 0) {
             $this->json(['success' => false, 'message' => '参数错误']);
         }
 
-        // 验证文章存在且已发布
-        $articleModel = $this->model('Article');
-        $article = $articleModel->findById($articleId);
-        if (!$article || $article['status'] != 1) {
-            $this->json(['success' => false, 'message' => '文章不存在或已下架']);
+        // target 缺省 article，保持既有调用零回归；model 需另带 name=模型标识
+        if ($target === '') {
+            $target = 'article';
+        }
+        if (!in_array($target, ['article', 'model'], true)) {
+            $this->json(['success' => false, 'message' => '不支持的类型']);
+        }
+        if ($target === 'model') {
+            $name = strtolower(trim((string)input('name', '', 'post')));
+            if ($name === '') {
+                $this->json(['success' => false, 'message' => '参数错误']);
+            }
+            try {
+                $model = DynamicModel::of($name);
+            } catch (\Throwable $e) {
+                $this->json(['success' => false, 'message' => '模型不存在']);
+            }
+            $table = $model->fullTable();
+            $row   = $this->db->fetch("SELECT * FROM {$table} WHERE id = ?", [$articleId]);
+            if (!$row || (isset($row['status']) && (int)$row['status'] !== 1)) {
+                $this->json(['success' => false, 'message' => '内容不存在或已下架']);
+            }
+        } else {
+            // 验证文章存在且已发布
+            $articleModel = $this->model('Article');
+            $article = $articleModel->findById($articleId);
+            if (!$article || $article['status'] != 1) {
+                $this->json(['success' => false, 'message' => '文章不存在或已下架']);
+            }
         }
 
         $likeModel = $this->model('ArticleLike');
@@ -381,13 +534,16 @@ class ArticleController extends Controller
             $this->json(['success' => false, 'message' => '游客不能取消点赞']);
         }
 
+        // 目标模型标识：仅模型目标写入（文章目标为空串，与既有记录口径一致）
+        $modelKey = ($target === 'model') ? $name : '';
+
         if ($isMember && $action === 'unlike') {
-            $result = $likeModel->unlike($articleId, $memberId);
+            $result = $likeModel->unlike($articleId, $memberId, $target, $modelKey);
         } else {
-            $result = $likeModel->like($articleId, $memberId, $ip, $isMember);
+            $result = $likeModel->like($articleId, $memberId, $ip, $isMember, $target, $modelKey);
         }
 
-        $result['count'] = $likeModel->getLikeCount($articleId);
+        $result['count'] = $likeModel->getLikeCount($articleId, $target, $modelKey);
         $this->json($result);
     }
 
@@ -397,7 +553,7 @@ class ArticleController extends Controller
      * 未登录 -> code=401 提示登录
      * 已登录但无权限 -> code=403 提示无权限
      *
-     * POST 参数：id=文章ID, action=favorite|unfavorite
+     * POST 参数：id=目标ID, action=favorite|unfavorite, target=article|model（model 另带 name=模型标识）
      */
     public function favorite() {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -406,16 +562,41 @@ class ArticleController extends Controller
 
         $articleId = (int)input('id', 0, 'post');
         $action    = input('action', 'favorite', 'post');
+        $target    = strtolower(trim((string)input('target', 'article', 'post')));
 
         if ($articleId <= 0) {
             $this->json(['success' => false, 'message' => '参数错误']);
         }
 
-        // 验证文章存在且已发布
-        $articleModel = $this->model('Article');
-        $article = $articleModel->findById($articleId);
-        if (!$article || $article['status'] != 1) {
-            $this->json(['success' => false, 'message' => '文章不存在或已下架']);
+        // target 缺省 article，保持既有调用零回归；model 需另带 name=模型标识
+        if ($target === '') {
+            $target = 'article';
+        }
+        if (!in_array($target, ['article', 'model'], true)) {
+            $this->json(['success' => false, 'message' => '不支持的类型']);
+        }
+        if ($target === 'model') {
+            $name = strtolower(trim((string)input('name', '', 'post')));
+            if ($name === '') {
+                $this->json(['success' => false, 'message' => '参数错误']);
+            }
+            try {
+                $model = DynamicModel::of($name);
+            } catch (\Throwable $e) {
+                $this->json(['success' => false, 'message' => '模型不存在']);
+            }
+            $table = $model->fullTable();
+            $row   = $this->db->fetch("SELECT * FROM {$table} WHERE id = ?", [$articleId]);
+            if (!$row || (isset($row['status']) && (int)$row['status'] !== 1)) {
+                $this->json(['success' => false, 'message' => '内容不存在或已下架']);
+            }
+        } else {
+            // 验证文章存在且已发布
+            $articleModel = $this->model('Article');
+            $article = $articleModel->findById($articleId);
+            if (!$article || $article['status'] != 1) {
+                $this->json(['success' => false, 'message' => '文章不存在或已下架']);
+            }
         }
 
         // 未登录 -> 提示需要登录
@@ -445,13 +626,16 @@ class ArticleController extends Controller
 
         $favModel = $this->model('ArticleFavorite');
 
+        // 目标模型标识：仅模型目标写入（文章目标为空串，与既有记录口径一致）
+        $modelKey = ($target === 'model') ? $name : '';
+
         if ($action === 'unfavorite') {
-            $result = $favModel->unfavorite($articleId, $memberId);
+            $result = $favModel->unfavorite($articleId, $memberId, $target, $modelKey);
         } else {
-            $result = $favModel->favorite($articleId, $memberId);
+            $result = $favModel->favorite($articleId, $memberId, $target, $modelKey);
         }
 
-        $result['count'] = $favModel->getFavoriteCount($articleId);
+        $result['count'] = $favModel->getFavoriteCount($articleId, $target, $modelKey);
         $this->json($result);
     }
 }

@@ -6,7 +6,7 @@
 </Files>
 
 # 2. 禁止访问其他敏感文件类型
-<FilesMatch "\.(sql|db|sqlite|log|md|lock|bak|env|ini|yml)$">
+<FilesMatch "\.(sql|db|sqlite|log|md|lock|bak|env|ini|yml|pem|key|crt)$">
     Order allow,deny
     Deny from all
 </FilesMatch>
@@ -29,6 +29,73 @@ Options +FollowSymLinks -MultiViews
 # 禁止直接访问会员公共模板源码（static/member/ 下为含标签的源文件，仅由 PHP 读取渲染）
 RewriteRule ^static/member/ - [F,L]
 
+# 禁止直接访问应用源码（app/ 下为框架与插件源码，仅由 PHP 读取）
+# 仅放行插件对外资源目录 assets/ 与插件自带端点 php/，其余一律 403
+RewriteRule ^app/plugins/[^/]+/(assets|php)/ - [L]
+RewriteRule ^app/ - [F,L]
+
+# 禁止直接访问主题源码（template/ 下为含 {qbcms:}/{var:} 等模板标签的源文件，仅由 PHP 读取渲染）
+# 仅放行 css/js/图片/字体/媒体等静态资源（各主题静态资源目录不统一，如 assets/css 与 css），其余一律 403
+RewriteCond %{REQUEST_URI} !\.(css|js|mjs|map|png|jpg|jpeg|gif|webp|avif|svg|ico|bmp|woff|woff2|ttf|otf|eot|mp4|webm|mp3|pdf)$ [NC]
+RewriteRule ^template/ - [F,L]
+
+# ===== 静态产物（static/html/）优先命中 =====
+# 与 web.config 中的 StaticHome/StaticFile/StaticHtml/StaticPage/StaticHtmlDir/StaticHtmlSlash 保持一致；
+# 生成物落在 static/html/ 下，与 static/ 的公共资源隔离。各规则都带 -f 判定，文件不存在时自然落回动态路由。
+RewriteCond %{REQUEST_URI} ^/static/html/
+RewriteRule ^ - [L]
+
+# ===== 分页静态命中：?page=N（N>=2）映射到第 N 页静态产物 =====
+# 与 web.config 的 StaticPaginationDir/List/ListHtml/Guard/ListLegacy 语义一致。
+# 页码先用中间环境变量 QBPAGE 承接，避免多条件时 %1 被后续无捕获组条件（-f）覆盖的歧义。
+# 本段必须位于后面的第 1 页规则（index.html、$1、$1.html、$1/index.html）之前，
+# 否则带 ?page=N 的请求会被第 1 页产物先行接管；守卫规则保证产物缺失时回落动态路由。
+RewriteCond %{QUERY_STRING} (?:^|&)page=([2-9]|[1-9][0-9]+)(?:&|$)
+RewriteRule ^ - [E=QBPAGE:%1]
+
+# 栏目别名 / 模型基址分页: /{alias}/?page=N -> static/html/{alias}/page-N.html
+RewriteCond %{ENV:QBPAGE} !^$
+RewriteCond %{DOCUMENT_ROOT}/static/html/$1/page-%{ENV:QBPAGE}.html -f
+RewriteRule ^([A-Za-z0-9_-]+)/?$ /static/html/$1/page-%{ENV:QBPAGE}.html [L]
+
+# 栏目 legacy 分页: /list/{id}?page=N -> static/html/list/{id}_pN.html
+RewriteCond %{ENV:QBPAGE} !^$
+RewriteCond %{DOCUMENT_ROOT}/static/html/list/$1_p%{ENV:QBPAGE}.html -f
+RewriteRule ^list/([0-9]+)/?$ /static/html/list/$1_p%{ENV:QBPAGE}.html [L]
+
+# 栏目 legacy 分页: /list-{id}.html?page=N -> static/html/list/{id}_pN.html
+RewriteCond %{ENV:QBPAGE} !^$
+RewriteCond %{DOCUMENT_ROOT}/static/html/list/$1_p%{ENV:QBPAGE}.html -f
+RewriteRule ^list-([0-9]+)\.html$ /static/html/list/$1_p%{ENV:QBPAGE}.html [L]
+
+# 分页守卫：带 page>=2 未命中第 N 页产物时回落动态（后台/安装/上传/主题/资源/静态目录与 .php 除外）
+RewriteCond %{ENV:QBPAGE} !^$
+RewriteCond %{REQUEST_URI} !^/(admin|install|uploads|template|assets|static)(/|$)
+RewriteCond %{REQUEST_URI} !\.php($|[/?])
+RewriteRule ^(.*)$ index.php [QSA,L]
+
+# 栏目 legacy 首页: /list-{id}.html -> static/html/list/{id}.html
+RewriteCond %{DOCUMENT_ROOT}/static/html/list/$1.html -f
+RewriteRule ^list-([0-9]+)\.html$ /static/html/list/$1.html [L]
+
+RewriteCond %{DOCUMENT_ROOT}/static/html/index.html -f
+RewriteRule ^$ /static/html/index.html [L]
+
+RewriteCond %{DOCUMENT_ROOT}/static/html/$1 -f
+RewriteRule ^(.*)$ /static/html/$1 [L]
+
+RewriteCond %{DOCUMENT_ROOT}/static/html/$1.html -f
+RewriteRule ^(.*)$ /static/html/$1.html [L]
+
+RewriteCond %{DOCUMENT_ROOT}/static/html/page/$1.html -f
+RewriteRule ^page/([a-zA-Z0-9\-_]+)(?:\.html)?/?$ /static/html/page/$1.html [L]
+
+RewriteCond %{DOCUMENT_ROOT}/static/html/$1/index.html -f
+RewriteRule ^(.+?)/$ /static/html/$1/index.html [L]
+
+RewriteCond %{DOCUMENT_ROOT}/static/html/$1.html -f
+RewriteRule ^(.+?)/$ /static/html/$1.html [L]
+
 # 如果请求的是真实文件或目录，直接返回
 RewriteCond %{REQUEST_FILENAME} -f [OR]
 RewriteCond %{REQUEST_FILENAME} -d
@@ -41,12 +108,16 @@ RewriteRule ^$ index.php [L]
 RewriteRule ^list-([0-9]+)\.html$ index.php?c=List&a=index&id=$1 [QSA,L]
 RewriteRule ^list/([0-9]+)$ index.php?c=List&a=index&id=$1 [QSA,L]
 
-# 文章页: /article-1.html 或 /article/1
-RewriteRule ^article-([0-9]+)\.html$ index.php?c=Article&a=index&id=$1 [QSA,L]
-RewriteRule ^article/([0-9]+)$ index.php?c=Article&a=index&id=$1 [QSA,L]
+# 文章页(旧地址): /article-1.html 或 /article/1
+# 不注入 c=Article，交给 Router 做 301 规范跳转（-> /{栏目别名}/{id}.html）
+RewriteRule ^article-([0-9]+)\.html$ index.php [QSA,L]
+RewriteRule ^article/([0-9]+)$ index.php [QSA,L]
 
-# 单页(别名): /page/alias/
-RewriteRule ^page/([a-zA-Z0-9\-]+)/?$ index.php?c=Page&a=show&alias=$1 [QSA,L]
+# 单页(数字 ID): /page/1.html 或 /page/1（按 ID 寻址）
+RewriteRule ^page/([0-9]+)(?:\.html)?/?$ index.php?c=Page&a=show&id=$1 [QSA,L]
+
+# 单页(别名): /page/alias.html（兼容旧地址 /page/alias/）
+RewriteRule ^page/([a-zA-Z0-9\-]+)(?:\.html)?/?$ index.php?c=Page&a=show&alias=$1 [QSA,L]
 
 # 专题详情页(别名): /topic/alias/
 RewriteRule ^topic/([a-zA-Z0-9\-]+)/?$ index.php?c=Topic&a=show&alias=$1 [QSA,L]

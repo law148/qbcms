@@ -17,15 +17,24 @@
 $saved = (int)input('saved', 0, 'get');
 $deleted = (int)input('deleted', 0, 'get');
 $errorMsg = input('error', '', 'get');
+$warnMsg = input('warn', '', 'get');
+$movedRaw = input('moved', '', 'get');
+$skippedCount = (int)input('skipped', 0, 'get');
 
 if (!function_exists('article_page_url')) {
-    function article_page_url($page, $cid, $keyword, $pageSize = 0) {
+    function article_page_url($page, $cid, $keyword, $pageSize = 0, $topicId = 0) {
         $params = ['page' => $page];
         if ($cid > 0) $params['cid'] = $cid;
         if (!empty($keyword)) $params['keyword'] = $keyword;
         if ($pageSize > 0) $params['pageSize'] = $pageSize;
+        if ($topicId > 0) $params['topic_id'] = $topicId;
         return admin_url('Article', 'index', $params);
     }
+}
+// 每页条数切换时保留当前筛选条件（含专题筛选）
+$pageSizeQuery = ['cid' => $cid, 'keyword' => urlencode($keyword)];
+if (!empty($topicId)) {
+    $pageSizeQuery['topic_id'] = $topicId;
 }
 
 // 状态文本
@@ -42,8 +51,16 @@ if (!function_exists('status_text')) {
 <?php if (!empty($deleted)): ?>
 <div class="alert alert-success"><strong>✓ 删除成功！</strong> 文章已删除。</div>
 <?php endif; ?>
+<?php if ($warnMsg !== ''): ?>
+<div class="alert" style="background:#fff8e6;border:1px solid #f0d59a;color:#7a5b12;">
+    <strong>提示：</strong><?php echo e($warnMsg); ?>
+</div>
+<?php endif; ?>
 <?php if (!empty($errorMsg)): ?>
 <div class="alert alert-error"><strong>操作失败：</strong><?php echo e($errorMsg); ?></div>
+<?php endif; ?>
+<?php if ($movedRaw !== ''): ?>
+<div class="alert alert-success"><strong>✓ 移动完成！</strong> 已将 <?php echo (int)$movedRaw; ?> 篇文章移动到目标栏目。<?php if ($skippedCount > 0): ?>其中 <?php echo $skippedCount; ?> 篇已在目标栏目，已跳过。<?php endif; ?></div>
 <?php endif; ?>
 
 <div class="page-header">
@@ -52,9 +69,16 @@ if (!function_exists('status_text')) {
         <p class="page-desc">共 <?php echo (int)$total; ?> 篇文章</p>
     </div>
     <div class="page-header-right">
-        <a href="<?php echo admin_url('Article', 'create'); ?>" class="btn btn-primary">+ 发表文章</a>
+        <a href="<?php echo $cid > 0 ? admin_url('Article', 'create', ['cid' => $cid]) : admin_url('Article', 'create'); ?>" class="btn btn-primary">+ 新增文章</a>
     </div>
 </div>
+
+<?php if (!empty($currentTopic)): ?>
+<div class="alert" style="background:#f0f7ff;border:1px solid #bae0ff;color:#0958d9;">
+    <strong>专题筛选：</strong><?php echo e($currentTopic['title']); ?>（共 <?php echo (int)$total; ?> 篇文章）
+    <a href="<?php echo admin_url('Article'); ?>" class="btn-mini" style="margin-left:8px;">清除筛选</a>
+</div>
+<?php endif; ?>
 
 <!-- 筛选栏 + 分页条数 -->
 <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:12px;">
@@ -67,7 +91,7 @@ if (!function_exists('status_text')) {
                 <?php foreach ($tree as $cat): ?>
                 <option value="<?php echo (int)$cat['id']; ?>" 
                         <?php echo $cid === (int)$cat['id'] ? 'selected' : ''; ?>>
-                    <?php echo e($cat['level_prefix'] . $cat['name']); ?>
+                    <?php echo e($cat['level_prefix'] . $cat['name'] . ((isset($cat['is_visible']) && (int)$cat['is_visible'] !== 1) ? '（已隐藏）' : '')); ?>
                 </option>
                 <?php endforeach; ?>
             </select>
@@ -81,7 +105,7 @@ if (!function_exists('status_text')) {
     </div>
     <div style="display:flex;align-items:center;gap:4px;font-size:13px;color:#666;">
         <label>每页</label>
-        <select class="form-select-inline" onchange="location.href='<?php echo admin_url("Article","index",['cid'=>$cid,'keyword'=>urlencode($keyword)]); ?>&pageSize='+this.value">
+        <select class="form-select-inline" onchange="location.href='<?php echo admin_url("Article","index",$pageSizeQuery); ?>&pageSize='+this.value">
             <option value="10" <?php echo $pageSize==10?'selected':''; ?>>10</option>
             <option value="20" <?php echo $pageSize==20?'selected':''; ?>>20</option>
             <option value="50" <?php echo $pageSize==50?'selected':''; ?>>50</option>
@@ -134,6 +158,16 @@ if (!function_exists('status_text')) {
             <input type="hidden" name="status" value="0">
             <button type="submit" class="btn-batch">批量草稿</button>
         </form>
+        <form method="post" action="<?php echo admin_url('Article', 'batchMove'); ?>" class="batch-form" onsubmit="return confirmBatchMove(this);">
+            <input type="hidden" name="ids" id="batchMoveIds" value="">
+            <select name="target_cid" id="batchMoveTarget" class="form-select-inline" style="padding:5px 10px;font-size:13px;">
+                <option value="">移动到栏目…</option>
+                <?php foreach ($tree as $cat): ?>
+                <option value="<?php echo (int)$cat['id']; ?>"><?php echo e($cat['level_prefix'] . $cat['name'] . ((isset($cat['is_visible']) && (int)$cat['is_visible'] !== 1) ? '（已隐藏）' : '')); ?></option>
+                <?php endforeach; ?>
+            </select>
+            <button type="submit" class="btn-batch btn-batch-move">批量移动</button>
+        </form>
     </div>
     <div class="panel-body" style="padding: 0;">
         <table class="data-table">
@@ -144,23 +178,21 @@ if (!function_exists('status_text')) {
                     <th style="width: 70px;">缩略图</th>
                     <th>标题</th>
                     <th style="width: 120px;">栏目</th>
+                    <th style="width: 120px;">专题</th>
                     <th style="width: 80px;">作者</th>
                     <th style="width: 55px;">浏览</th>
                     <th style="width: 55px;">点赞</th>
                     <th style="width: 55px;">收藏</th>
-                    <th style="width: 60px;">状态</th>
-                    <th style="width: 50px;">置顶</th>
-                    <th style="width: 50px;">推荐</th>
                     <th style="width: 60px;">排序</th>
                     <th style="width: 150px;">发布时间</th>
-                    <th style="width: 160px;">操作</th>
+                    <th style="width: 300px;">操作</th>
                 </tr>
             </thead>
             <tbody>
                 <?php if (empty($list)): ?>
                 <tr>
-                    <td colspan="15" style="text-align: center; padding: 40px; color: #999;">
-                        暂无文章，点击右上角"发表文章"开始创作
+                    <td colspan="13" style="text-align: center; padding: 40px; color: #999;">
+                        暂无文章，点击右上角"新增文章"开始创作
                     </td>
                 </tr>
                 <?php else: ?>
@@ -182,6 +214,14 @@ if (!function_exists('status_text')) {
                         <?php endif; ?>
                     </td>
                     <td><?php echo e($row['category_name'] ?: '-'); ?></td>
+                    <td>
+                        <?php if (!empty($row['topic_title'])): ?>
+                        <a href="<?php echo admin_url('Article', 'index', ['topic_id' => (int)$row['topic_id']]); ?>"
+                           style="color:#4A6CF7;text-decoration:none;" title="查看该专题下的文章"><?php echo e($row['topic_title']); ?></a>
+                        <?php else: ?>
+                        <span style="color:#ccc;">-</span>
+                        <?php endif; ?>
+                    </td>
                     <td><?php echo e($row['author'] ?: '-'); ?></td>
                     <td style="text-align: center;"><?php echo (int)$row['hits']; ?></td>
                     <td style="text-align: center;">
@@ -190,28 +230,38 @@ if (!function_exists('status_text')) {
                     <td style="text-align: center;">
                         <span class="text-yellow"><?php echo (int)($row['favorite_count'] ?? 0); ?></span>
                     </td>
-                    <td style="text-align: center;">
-                        <?php if ($row['status'] == 1): ?>
-                        <span class="text-green">显示</span>
-                        <?php else: ?>
-                        <span class="text-gray">草稿</span>
-                        <?php endif; ?>
-                    </td>
-                    <td style="text-align: center;">
-                        <?php if (!empty($row['is_top'])): ?>
-                        <span class="text-orange">顶</span>
-                        <?php endif; ?>
-                    </td>
-                    <td style="text-align: center;">
-                        <?php if (!empty($row['is_recommend'])): ?>
-                        <span class="text-teal">荐</span>
-                        <?php endif; ?>
-                    </td>
-                        <td style="text-align: center;"><?php echo (int)$row['sort_order']; ?></td>
+                    <td style="text-align: center;"><?php echo (int)$row['sort_order']; ?></td>
                         <td style="font-size: 12px; color: #999;">
                             <?php $pubTime = $row['publish_time'] ?? $row['create_time'] ?? 0; echo $pubTime > 0 ? date('Y-m-d H:i', $pubTime) : '-'; ?>
                         </td>
                         <td class="td-actions">
+                            <?php /* 状态：显示 / 隐藏 一体按钮，文字即当前状态，点击切换；回跳保留当前筛选 */ ?>
+                            <?php $stOn = ((int)$row['status'] === 1); ?>
+                            <form method="post" action="<?php echo admin_url('Article', 'articleStatus', ['id' => (int)$row['id']]); ?>">
+                                <input type="hidden" name="cid" value="<?php echo (int)$cid; ?>">
+                                <input type="hidden" name="topic_id" value="<?php echo (int)$topicId; ?>">
+                                <input type="hidden" name="keyword" value="<?php echo e($keyword); ?>">
+                                <input type="hidden" name="page" value="<?php echo (int)$page; ?>">
+                                <button type="submit" class="btn-mini<?php echo $stOn ? ' btn-flag-on' : ''; ?>"
+                                        title="<?php echo $stOn ? '当前为显示，点击隐藏（转为草稿）' : '当前为隐藏（草稿），点击显示'; ?>"
+                                        aria-label="<?php echo $stOn ? '当前为显示，点击隐藏' : '当前为隐藏，点击显示'; ?>"><?php echo $stOn ? '显示' : '隐藏'; ?></button>
+                            </form>
+                            <form method="post" action="<?php echo admin_url('Article', 'batchFlag'); ?>">
+                                <input type="hidden" name="ids" value="<?php echo (int)$row['id']; ?>">
+                                <input type="hidden" name="flag" value="is_top">
+                                <input type="hidden" name="value" value="<?php echo !empty($row['is_top']) ? '0' : '1'; ?>">
+                                <button type="submit" class="btn-mini<?php echo !empty($row['is_top']) ? ' btn-flag-on' : ''; ?>"
+                                        title="<?php echo !empty($row['is_top']) ? '取消置顶' : '置顶'; ?>"
+                                        aria-pressed="<?php echo !empty($row['is_top']) ? 'true' : 'false'; ?>">置顶</button>
+                            </form>
+                            <form method="post" action="<?php echo admin_url('Article', 'batchFlag'); ?>">
+                                <input type="hidden" name="ids" value="<?php echo (int)$row['id']; ?>">
+                                <input type="hidden" name="flag" value="is_recommend">
+                                <input type="hidden" name="value" value="<?php echo !empty($row['is_recommend']) ? '0' : '1'; ?>">
+                                <button type="submit" class="btn-mini<?php echo !empty($row['is_recommend']) ? ' btn-flag-on' : ''; ?>"
+                                        title="<?php echo !empty($row['is_recommend']) ? '取消推荐' : '推荐'; ?>"
+                                        aria-pressed="<?php echo !empty($row['is_recommend']) ? 'true' : 'false'; ?>">推荐</button>
+                            </form>
                             <a href="<?php echo admin_url('Article', 'edit', ['id' => $row['id']]); ?>" class="btn-mini">编辑</a>
                             <a href="<?php echo admin_url('Article', 'delete', ['id' => $row['id']]); ?>" 
                                class="btn-mini btn-danger-mini"
@@ -229,8 +279,8 @@ if (!function_exists('status_text')) {
 <?php if ($totalPages > 1): ?>
 <div class="pagination">
     <?php if ($page > 1): ?>
-    <a href="<?php echo article_page_url(1, $cid, $keyword, $pageSize); ?>" class="page-link">首页</a>
-    <a href="<?php echo article_page_url($page - 1, $cid, $keyword, $pageSize); ?>" class="page-link">上一页</a>
+    <a href="<?php echo article_page_url(1, $cid, $keyword, $pageSize, $topicId); ?>" class="page-link">首页</a>
+    <a href="<?php echo article_page_url($page - 1, $cid, $keyword, $pageSize, $topicId); ?>" class="page-link">上一页</a>
     <?php endif; ?>
 
     <?php
@@ -238,13 +288,13 @@ if (!function_exists('status_text')) {
     $end = min($totalPages, $page + 3);
     for ($i = $start; $i <= $end; $i++):
     ?>
-    <a href="<?php echo article_page_url($i, $cid, $keyword, $pageSize); ?>" 
+    <a href="<?php echo article_page_url($i, $cid, $keyword, $pageSize, $topicId); ?>" 
        class="page-link <?php echo $i === $page ? 'active' : ''; ?>"><?php echo $i; ?></a>
     <?php endfor; ?>
 
     <?php if ($page < $totalPages): ?>
-    <a href="<?php echo article_page_url($page + 1, $cid, $keyword, $pageSize); ?>" class="page-link">下一页</a>
-    <a href="<?php echo article_page_url($totalPages, $cid, $keyword, $pageSize); ?>" class="page-link">末页</a>
+    <a href="<?php echo article_page_url($page + 1, $cid, $keyword, $pageSize, $topicId); ?>" class="page-link">下一页</a>
+    <a href="<?php echo article_page_url($totalPages, $cid, $keyword, $pageSize, $topicId); ?>" class="page-link">末页</a>
     <?php endif; ?>
     <span class="page-info">第 <?php echo $page; ?> / <?php echo $totalPages; ?> 页</span>
 </div>
@@ -290,7 +340,14 @@ if (!function_exists('status_text')) {
 .btn-danger-mini { color: #ff4d4f; border-color: #ffccc7; }
 .btn-danger-mini:hover { background: #fff2f0; }
 
+/* 状态 / 特性按钮统一口径（与自定义模型列表一致）：激活态绿底白字，未激活朴素 */
+.btn-flag-on { color: #fff; background: #16a34a; border-color: #16a34a; }
+.btn-flag-on:hover,
+.btn-flag-on:focus { background: #15803d; border-color: #15803d; color: #fff; }
+
+/* 操作区：一条记录一行，按钮横排不换行 */
 .td-actions { white-space: nowrap; }
+.td-actions form { display: inline-block; margin: 0; }
 .td-actions .btn-mini,
 .td-actions .btn-danger-mini { display: inline-block; vertical-align: middle; margin-bottom: 2px; }
 
@@ -338,6 +395,11 @@ if (!function_exists('status_text')) {
     color: #cf1322;
     background: #fff2f0;
 }
+.btn-batch-move {
+    border-color: #91d5ff;
+    color: #1890ff;
+    background: #e6f7ff;
+}
 .btn-success { background: #52c41a; border-color: #389e0d; color: #fff; }
 .btn-warning { background: #faad14; border-color: #d48806; color: #fff; }
 .btn-info { background: #13c2c2; border-color: #08979c; color: #fff; }
@@ -357,6 +419,7 @@ if (!function_exists('status_text')) {
     var batchRecommendIds = document.getElementById('batchRecommendIds');
     var batchUntopIds = document.getElementById('batchUntopIds');
     var batchUnrecommendIds = document.getElementById('batchUnrecommendIds');
+    var batchMoveIds = document.getElementById('batchMoveIds');
 
     function updateBatch() {
         var checked = [];
@@ -371,6 +434,7 @@ if (!function_exists('status_text')) {
         if (batchRecommendIds) batchRecommendIds.value = ids;
         if (batchUntopIds) batchUntopIds.value = ids;
         if (batchUnrecommendIds) batchUnrecommendIds.value = ids;
+        if (batchMoveIds) batchMoveIds.value = ids;
         if (batchCount) batchCount.textContent = checked.length;
         if (batchBar) batchBar.style.display = checked.length > 0 ? 'flex' : 'none';
     }
@@ -395,6 +459,22 @@ if (!function_exists('status_text')) {
             return false;
         }
         return confirm('确定要' + actionName + '选中的 ' + ids.split(',').length + ' 项吗？');
+    };
+
+    window.confirmBatchMove = function(form) {
+        var ids = form.querySelector('input[name="ids"]').value;
+        if (!ids) {
+            alert('请先选择要操作的条目');
+            return false;
+        }
+        var sel = form.querySelector('select[name="target_cid"]');
+        if (!sel || !sel.value) {
+            alert('请先选择目标栏目');
+            if (sel) sel.focus();
+            return false;
+        }
+        var targetName = sel.options[sel.selectedIndex].text.replace(/^\s*(\|--)+\s*/, '').trim();
+        return confirm('确定要把选中的 ' + ids.split(',').length + ' 篇文章移动到「' + targetName + '」吗？');
     };
 })();
 </script>

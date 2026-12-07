@@ -28,6 +28,7 @@ $errorMsg = input('error', '', 'get');
         <p class="page-desc">管理网站专题，可将文章关联到专题进行聚合展示。</p>
     </div>
     <div class="page-header-right">
+        <a href="<?php echo admin_url('Topic', 'settings'); ?>" class="btn btn-secondary">设置</a>
         <a href="<?php echo admin_url('Topic', 'create'); ?>" class="btn btn-primary">+ 添加专题</a>
     </div>
 </div>
@@ -47,20 +48,18 @@ $errorMsg = input('error', '', 'get');
                     <th style="width: 100px;">封面图</th>
                     <th style="width: 80px;">状态</th>
                     <th style="width: 80px;">文章数</th>
+                    <th style="width: 100px;">专题文章</th>
                     <th style="width: 140px;">操作</th>
                 </tr>
             </thead>
             <tbody>
                 <?php if (empty($topics)): ?>
                 <tr>
-                    <td colspan="8" style="text-align: center; padding: 40px; color: #999;">
+                    <td colspan="9" style="text-align: center; padding: 40px; color: #999;">
                         暂无专题，点击右上角"添加专题"创建第一个专题
                     </td>
                 </tr>
                 <?php else: ?>
-                    <?php
-                    $db = \qbcms\Core\Database::getInstance();
-                    ?>
                     <?php foreach ($topics as $topic): ?>
                 <tr>
                     <td style="text-align: center;"><code style="font-size:13px;color:#4A6CF7;background:#f0f4ff;padding:2px 6px;border-radius:4px;"><?php echo (int)$topic['id']; ?></code></td>
@@ -86,10 +85,11 @@ $errorMsg = input('error', '', 'get');
                             <?php endif; ?>
                         </td>
                         <td style="text-align: center;">
-                            <?php
-                            $articleCount = $db->count('articles', 'topic_id = ?', [$topic['id']]);
-                            echo (int)$articleCount;
-                            ?>
+                            <?php echo (int)($articleCounts[$topic['id']] ?? 0); ?>
+                        </td>
+                        <td style="text-align: center; white-space: nowrap;">
+                            <a href="<?php echo admin_url('Article', 'index', ['topic_id' => $topic['id']]); ?>"
+                               class="btn-mini" title="查看文章管理中该专题下的文章">管理文章</a>
                         </td>
                         <td class="td-actions">
                             <a href="<?php echo admin_url('Topic', 'edit', ['id' => $topic['id']]); ?>" class="btn-mini">编辑</a>

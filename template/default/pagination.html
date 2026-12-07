@@ -1,5 +1,11 @@
+<!-- pagination.html - 分页片段（可复用）
+     用法一：列表页直接写 {raw:pagination}
+     用法二：{include:pagination.html}（与所在页面共享作用域）
+
+     pagination 变量由 {qbcms:arclist ... page="true"} 解析时自动写入，
+     无分页（总页数 <= 1）时输出为空字符串，因此外层容器可常驻。
+     说明：{var:pagination} 会被 HTML 转义，分页按钮请务必使用 {raw:pagination}。
+-->
 <div class="pagination">
-    {raw:pagination_prev}
-    {raw:pagination_numbers}
-    {raw:pagination_next}
+    {raw:pagination}
 </div>

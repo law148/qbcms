@@ -15,6 +15,7 @@ $isSuperAdmin = $isEdit && $adminId === 1;
 
 $usernameVal = $isEdit ? e($editAdmin['username']) : '';
 $roleIdVal = $isEdit ? (int)$editAdmin['role_id'] : 0;
+$nicknameVal = $isEdit ? e($editAdmin['nickname'] ?? '') : '';
 
 // 读取 role_name 时处理编码
 $roleNameVal = '';
@@ -49,6 +50,13 @@ if ($isEdit && !empty($editAdmin['role_name'])) {
                 <?php if ($isSuperAdmin): ?>
                 <span style="font-size:12px;color:#999;margin-left:8px;">超级管理员用户名不可修改</span>
                 <?php endif; ?>
+            </div>
+
+            <div class="form-group">
+                <label>中文昵称</label>
+                <input type="text" name="nickname" value="<?php echo $nicknameVal; ?>"
+                       placeholder="后台显示的姓名，留空则显示用户名" maxlength="60" style="width:300px;">
+                <span style="display:block;font-size:12px;color:#999;margin-top:6px;">仅影响后台显示（顶栏、列表、指派、日志），登录仍使用用户名</span>
             </div>
 
             <div class="form-group">

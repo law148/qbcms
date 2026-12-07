@@ -60,6 +60,7 @@ if (!function_exists('link_type_text')) {
         <p class="page-desc">共 <?php echo (int)$total; ?> 条链接</p>
     </div>
     <div class="page-header-right">
+        <a href="<?php echo admin_url('Link', 'settings'); ?>" class="btn btn-secondary">设置</a>
         <a href="<?php echo admin_url('Link', 'create'); ?>" class="btn btn-primary">+ 添加链接</a>
         <a href="<?php echo admin_url('LinkGroup'); ?>" class="btn btn-secondary">分组管理</a>
     </div>
@@ -136,7 +137,7 @@ if (!function_exists('link_type_text')) {
                         <?php foreach ($list as $row): ?>
                         <tr data-id="<?php echo (int)$row['id']; ?>">
                             <td style="text-align: center;"><input type="checkbox" name="ids[]" value="<?php echo (int)$row['id']; ?>" class="row-check"></td>
-                            <td style="text-align: center;" class="sort-handle" style="cursor: move;">&#9776; <?php echo (int)$row['sort_order']; ?></td>
+                            <td style="text-align: center;"><?php echo (int)$row['sort_order']; ?></td>
                             <td>
                                 <?php if (!empty($row['logo']) && $row['type'] == 1): ?>
                                 <img src="<?php echo e($row['logo']); ?>" alt="" style="max-width: 80px; max-height: 30px; display: block; margin-bottom: 4px;">
@@ -225,14 +226,7 @@ if (!function_exists('link_type_text')) {
     };
 })();
 
-// 拖拽排序（简单实现：通过 AJAX 提交新顺序）
-let isDragging = false;
-document.querySelectorAll('#linkTable tbody tr').forEach(row => {
-    const handle = row.querySelector('.sort-handle');
-    if (!handle) return;
-    handle.style.cursor = 'move';
-    handle.title = '拖拽可排序';
-});
+
 </script>
 
 <style>

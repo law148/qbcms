@@ -33,13 +33,17 @@ class MemberRoleController extends Controller
             $role['member_count'] = $memberModel->count('role_id = ?', [$role['id']]);
             $role['perm_list'] = MemberRoleModel::parsePermissions($role['permissions']);
         }
-        unset($role);
+unset($role);
+
+        // 注册默认角色取自系统设置（与「内置角色 id=1」是两个概念，前者可随时改选）
+        $defaultRoleId = (int)site_config('member_register_default_role', 1);
 
         $this->adminDisplay('member_role_index', [
-            'roles'    => $roles,
-            'error'    => $error,
-            'success'  => $success,
-            'admin'    => $this->getAdmin(),
+            'roles'         => $roles,
+            'defaultRoleId' => $defaultRoleId,
+            'error'         => $error,
+            'success'       => $success,
+            'admin'         => $this->getAdmin(),
         ]);
     }
 
@@ -64,11 +68,12 @@ class MemberRoleController extends Controller
             $isSuper = in_array('*', $selectedPerms);
         }
 
-        $this->adminDisplay('member_role_form', [
+$this->adminDisplay('member_role_form', [
             'role'           => $role,
             'permMap'        => $permMap,
             'selectedPerms'  => $selectedPerms,
             'isSuper'        => $isSuper,
+            'defaultRoleId'  => (int)site_config('member_register_default_role', 1),
             'admin'         => $this->getAdmin(),
         ]);
     }
@@ -92,8 +97,8 @@ class MemberRoleController extends Controller
             redirect(admin_url('MemberRole', 'form', ['id' => $id > 0 ? $id : 0, 'error' => urlencode('角色名称不能为空')]));
         }
 
-        // 处理权限
-        if ($isSuper == 1 || $id == 1) {
+        // 处理权限：内置角色不再强制全部权限（权限集合可配置）
+        if ($isSuper == 1) {
             $permissions = '*';
         } else {
             $permissions = MemberRoleModel::encodePermissions($perms);
@@ -108,11 +113,11 @@ class MemberRoleController extends Controller
             'status'      => $status,
         ];
 
-        if ($id > 0) {
-            // 编辑：默认角色保持全部权限
+if ($id > 0) {
+            // 编辑：内置角色（id=1）保护名称与启用状态（权限集合可自由配置）；
+            // 注册默认角色由系统设置的 member_register_default_role 决定，与此保护逻辑无关
             if ($id == 1) {
                 $data['name'] = '普通会员';
-                $data['permissions'] = '*';
                 $data['status'] = 1;
             }
             $roleModel->updateRole($id, $data);
@@ -140,7 +145,7 @@ class MemberRoleController extends Controller
         }
 
         if ($id == 1) {
-            redirect(admin_url('MemberRole', 'index', ['error' => urlencode('默认角色不可删除')]));
+            redirect(admin_url('MemberRole', 'index', ['error' => urlencode('内置角色不可删除（如需调整注册默认角色，请在系统设置中改选）')]));
         }
 
         $roleModel = new MemberRoleModel();

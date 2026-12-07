@@ -1,0 +1,26 @@
+{include:head.html}
+{include:header.html}
+<link rel="stylesheet" href="/static/member/member.css">
+
+<div class="main">
+    <div class="container member-container">
+        <div class="member-layout">
+            <aside class="member-sidebar">
+                {raw:member_sidebar}
+            </aside>
+            <main class="member-content">
+                <div class="contribution-wrap">
+                    <div class="contribution-header">
+                        <h1>我的应聘</h1>
+                    </div>
+                    <div class="contribution-stats">
+                        共 <strong>{var:total}</strong> 条投递，在办 <strong>{var:open_count}</strong> 条
+                    </div>
+                    {raw:list_html}
+                </div>
+            </main>
+        </div>
+    </div>
+</div>
+
+{include:footer.html}

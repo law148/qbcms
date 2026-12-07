@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{var:title} - {qbcms:site_name}</title>
+<meta name="keywords" content="{qbcms:site_keywords}">
+<meta name="description" content="{qbcms:site_description}">
+<meta property="og:type" content="article">
+<meta property="og:title" content="{var:title}">
+<meta property="og:description" content="{qbcms:site_description}">
+<link rel="canonical" href="{qbcms:page_url}">
+{raw:breadcrumb_schema}
+<link rel="stylesheet" href="/template/default/css/style.css">
+<link rel="stylesheet" href="/static/detail/detail.css">
+<link rel="stylesheet" href="/static/detail/model-detail.css">
+</head>
+<body>
+
+{include:header.html}
+
+<!-- ===== 面包屑导航 ===== -->
+<div class="breadcrumb-wrap">
+    <div class="container">
+        <div class="breadcrumb">
+            {raw:breadcrumb}
+        </div>
+    </div>
+</div>
+
+<!-- ===== 动态内容模型详情页（通用模板：字段由模型定义驱动） ===== -->
+<div class="main">
+    <div class="container">
+        <div class="content">
+            <div class="article-wrap">
+                <div class="article-header">
+                    <h1 class="article-title">{var:title}</h1>
+                    <div class="article-info">
+                        <span class="date">发布时间：{var:item.time}</span>
+                        <span class="model">所属模型：{var:model.title}</span>
+                    </div>
+                </div>
+
+                <div class="article-content">
+                    {qbcms:content name="auto" id="auto"}[field:all mode="detail"]{/qbcms:content}
+                </div>
+
+                <!-- 点赞 / 收藏 / 分享（多态互动：target=model） -->
+                <div class="article-actions" id="articleActions"
+                     data-article-id="{var:id}"
+                     data-target="model"
+                     data-model="{var:model.name}">
+                    <div class="action-btn like-btn" id="likeBtn" onclick="articleLike()">
+                        <span class="action-icon">&#128077;</span>
+                        <span class="action-label" id="likeLabel">点赞</span>
+                        <span class="action-count" id="likeCount">0</span>
+                    </div>
+                    <div class="action-btn favorite-btn" id="favBtn" onclick="articleFavorite()">
+                        <span class="action-icon" id="favIcon">&#9734;</span>
+                        <span class="action-label" id="favLabel">收藏</span>
+                        <span class="action-count" id="favCount">0</span>
+                    </div>
+                    <div class="action-btn share-btn" onclick="articleShare()">
+                        <span class="action-icon">&#128279;</span>
+                        <span class="action-label">分享</span>
+                    </div>
+                </div>
+
+                <!-- 分享对话框 -->
+                <div class="share-dialog" id="shareDialog" style="display:none;">
+                    <div class="share-dialog-mask" onclick="closeShare()"></div>
+                    <div class="share-dialog-box">
+                        <div class="share-dialog-header">
+                            <span class="share-dialog-title">分享本页</span>
+                            <span class="share-dialog-close" onclick="closeShare()">&times;</span>
+                        </div>
+                        <div class="share-dialog-body">
+                            <div class="share-link-row">
+                                <input type="text" id="shareLinkInput" class="share-link-input" readonly>
+                                <button class="share-copy-btn" onclick="copyShareLink()">复制链接</button>
+                            </div>
+                            <div class="share-social-row">
+                                <a href="javascript:void(0)" class="share-social share-wechat" onclick="shareWechat()" title="微信分享">
+                                    <span class="share-soc-icon">&#128172;</span>
+                                    <span>微信</span>
+                                </a>
+                                <a href="javascript:void(0)" class="share-social share-weibo" onclick="shareWeibo()" title="微博分享">
+                                    <span class="share-soc-icon">&#127765;</span>
+                                    <span>微博</span>
+                                </a>
+                                <a href="javascript:void(0)" class="share-social share-qq" onclick="shareQQ()" title="QQ分享">
+                                    <span class="share-soc-icon">&#128081;</span>
+                                    <span>QQ</span>
+                                </a>
+                            </div>
+                            <div class="share-qrcode" id="shareQrcode"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 上一篇 / 下一篇 -->
+                <div class="article-page">
+                    <div class="prev">
+                        <span>上一篇：</span>
+                        {if $prev_url}<a href="{var:prev_url}">{var:prev_title}</a>{else}<span>没有了</span>{/if}
+                    </div>
+                    <div class="next">
+                        <span>下一篇：</span>
+                        {if $next_url}<a href="{var:next_url}">{var:next_title}</a>{else}<span>没有了</span>{/if}
+                    </div>
+                </div>
+            </div>
+
+            <!-- ===== 评论区（多态互动：target=model，提交通往 /index.php?c=Article&a=comment） ===== -->
+            <!-- 门控：模型能力「允许评论」关闭时整块不渲染；主体维度为「仅登录会员」见 comment_can_post -->
+            {if $comment_enabled}
+            <div class="comment-section">
+                <div class="section-header">
+                    <h2>评论</h2>
+                </div>
+                <div id="commentList"></div>
+                {if $comment_can_post}
+                <form id="commentForm" class="comment-form" method="post" action="/index.php?c=Article&a=comment">
+                    <input type="hidden" name="id" value="{var:id}">
+                    <input type="hidden" name="target" value="model">
+                    <input type="hidden" name="name" value="{var:model.name}">
+                    <div class="comment-field">
+                        <input type="text" name="author" class="input-text" placeholder="昵称" maxlength="30" required value="{var:comment_author}"{if $comment_author_readonly} readonly{/if}>
+                    </div>
+                    <div class="comment-field">
+                        <input type="email" name="email" class="input-text" placeholder="邮箱（不公开）" maxlength="60" value="{var:comment_email}"{if $comment_email_readonly} readonly{/if}>
+                    </div>
+                    <div class="comment-field">
+                        <textarea name="content" class="input-textarea" placeholder="说点什么……" required></textarea>
+                    </div>
+                    {if $captcha_comment}
+                    <div class="comment-field comment-captcha">
+                        <input type="text" name="captcha" class="input-text" placeholder="验证码" maxlength="4">
+                        <img src="/captcha.php?name=comment" alt="验证码" id="commentCaptcha" onclick="refreshCaptcha()">
+                    </div>
+                    {/if}
+                    <button type="submit" class="btn-submit">发表评论</button>
+                </form>
+                {else}
+                <div class="comment-login-tip">本条内容仅登录会员可评论，请先 <a href="/member/login">登录</a></div>
+                {/if}
+            </div>
+            {/if}
+        </div>
+    </div>
+</div>
+
+{include:footer.html}
+
+<script src="/static/detail/detail.js"></script>
+
+
+</body>
+</html>

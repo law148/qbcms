@@ -29,7 +29,7 @@ class CustomTagModel extends Model
             'article' => [
                 'label'  => '文章列表',
                 'tag'    => 'arclist',
-                'fields' => ['cid', 'tid', 'num', 'type', 'by', 'order'],
+                'fields' => ['cid', 'tid', 'num', 'type', 'by', 'order', 'thumb'],
                 'orders' => ['time' => '发布时间', 'hits' => '点击量', 'id' => 'ID', 'sort_order' => '排序值'],
             ],
             'category' => [
@@ -55,6 +55,21 @@ class CustomTagModel extends Model
                 'tag'    => 'topiclist',
                 'fields' => ['num', 'by', 'order'],
                 'orders' => ['sort' => '排序值', 'id' => 'ID', 'time' => '创建时间'],
+            ],
+            'content' => [
+                'label'  => '自定义内容',
+                'tag'    => 'contentlist',
+                'fields' => ['name', 'num', 'by', 'order', 'thumb'],
+                'orders' => [
+                    'time'      => '发布时间',
+                    'id'        => 'ID',
+                    'order'     => '排序值',
+                    'top'       => '置顶优先',
+                    'recommend' => '推荐优先',
+                ],
+                'descs'  => [
+                    'name' => '模型标识（如 product、job；留空 = 当前页模型上下文）',
+                ],
             ],
         ];
     }
@@ -228,7 +243,20 @@ class CustomTagModel extends Model
             }
             if (in_array($field, $autoFields, true) && $value === 'auto') {
                 $attrs[$field] = 'auto';
-            } elseif (in_array($field, ['cid', 'tid', 'pid', 'gid', 'num', 'type', 'id'], true)) {
+            } elseif ($field === 'cid') {
+                // cid 支持逗号分隔多栏目（如 "1,2,3"）：仅保留正整数、去重后按逗号回传
+                $list = [];
+                foreach (explode(',', $value) as $one) {
+                    $one = (int)trim($one);
+                    if ($one > 0) {
+                        $list[] = $one;
+                    }
+                }
+                $list = array_values(array_unique($list));
+                if ($list) {
+                    $attrs[$field] = implode(',', $list);
+                }
+            } elseif (in_array($field, ['tid', 'pid', 'gid', 'num', 'type', 'id'], true)) {
                 $attrs[$field] = (string)(int)$value;
             } else {
                 $attrs[$field] = $value;

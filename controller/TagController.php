@@ -57,11 +57,36 @@ class TagController extends Controller
             ['name' => '标签云', 'url' => tag_cloud_url()],
         ];
 
-        $this->display('tag_cloud', [
+        // 封面、SEO 与模板统一取自「标签云页设置」（单个标签的模板仍在标签编辑页）
+        $tcImage  = trim((string)site_config('tag_cloud_image', ''));
+        $tcTitle  = trim((string)site_config('tag_cloud_seo_title', ''));
+        $tcDesc   = trim((string)site_config('tag_cloud_seo_description', ''));
+        $tcKeys   = trim((string)site_config('tag_cloud_seo_keywords', ''));
+        $tcSite   = (string)site_config('site_name', '本站');
+        $tcName   = '标签云';
+        $tplName  = trim((string)site_config('tag_cloud_template', ''));
+        if ($tplName === '') { $tplName = 'tag_cloud'; }
+
+        $tcHero = '';
+        if ($tcImage !== '') {
+            $tcHero = '<div style="position:relative;max-height:320px;overflow:hidden;">'
+                . '<img src="' . e($tcImage) . '" alt="' . e($tcName) . '" style="display:block;width:100%;max-height:320px;object-fit:cover;">'
+                . '<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 20px;text-align:center;background:rgba(0,0,0,.35);">'
+                . '<h1 style="margin:0 0 8px;font-size:28px;color:#fff;">' . e($tcName) . '</h1>'
+                . ($tcDesc !== '' ? '<p style="margin:0;font-size:14px;color:#fff;opacity:.9;">' . e($tcDesc) . '</p>' : '')
+                . '</div></div>';
+        }
+        $tcMeta = '<title>' . e($tcTitle !== '' ? $tcTitle : $tcName . ' - ' . $tcSite) . '</title>'
+            . "\n" . '<meta name="keywords" content="' . e($tcKeys) . '">'
+            . "\n" . '<meta name="description" content="' . e($tcDesc) . '">';
+
+        $this->display($tplName, [
             'tag_cloud'        => $tagCloudHtml,
             'breadcrumb'       => $breadcrumb,
             'breadcrumb_schema'=> breadcrumb_schema($schemaItems),
             'navCats'          => $navCats,
+            'tag_cloud_hero'   => $tcHero,
+            'page_meta'        => $tcMeta,
         ]);
     }
 

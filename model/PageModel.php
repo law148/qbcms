@@ -10,6 +10,28 @@ class PageModel extends Model
 {
     protected $table = 'pages';
 
+    private $columnCache = [];
+
+    /**
+     * 检测字段是否存在（用于兼容旧版本数据库未升级的场景）
+     * @param string $name 字段名
+     * @return bool
+     */
+    public function hasColumn($name) {
+        if (!isset($this->columnCache[$name])) {
+            if (!is_string($name) || !preg_match('/^[a-zA-Z0-9_]+$/', $name)) {
+                return false;
+            }
+            try {
+                $this->db->fetch("SELECT {$name} FROM " . $this->getTable() . " LIMIT 1", []);
+                $this->columnCache[$name] = true;
+            } catch (\PDOException $e) {
+                $this->columnCache[$name] = false;
+            }
+        }
+        return $this->columnCache[$name];
+    }
+
     /**
      * 获取所有单页列表
      */
@@ -61,10 +83,77 @@ class PageModel extends Model
     }
 
     /**
+     * 按栏目取绑定的单页（栏目 ↔ 单页一对一）
+     * @param int $categoryId
+     * @return array|null
+     */
+    public function findByCategory($categoryId) {
+        $categoryId = (int)$categoryId;
+        if ($categoryId <= 0 || !$this->hasColumn('category_id')) {
+            return null;
+        }
+        return $this->find('category_id = ?', [$categoryId]);
+    }
+
+    /**
+     * 把单页绑定到栏目（同一单页只能属于一个栏目）
+     * @param int $pageId
+     * @param int $categoryId
+     * @return bool
+     */
+    public function bindCategory($pageId, $categoryId) {
+        if (!$this->hasColumn('category_id')) {
+            return false;
+        }
+        return $this->updateById((int)$pageId, ['category_id' => (int)$categoryId]);
+    }
+
+    /**
+     * 解除某栏目下所有单页的绑定（栏目删除/改绑模型时调用，单页本身保留）
+     * @param int $categoryId
+     * @return void
+     */
+    public function unbindCategory($categoryId) {
+        $categoryId = (int)$categoryId;
+        if ($categoryId <= 0 || !$this->hasColumn('category_id')) {
+            return;
+        }
+        try {
+            $this->db->query(
+                'UPDATE ' . $this->db->table('pages') . ' SET category_id = 0 WHERE category_id = ?',
+                [$categoryId]
+            );
+        } catch (\Throwable $e) {
+        }
+    }
+
+    /**
+     * 确保 pages 表具备 category_id 列（老库自愈；新装库由安装程序建列）
+     * @return bool
+     */
+    public function ensureCategoryColumn() {
+        if ($this->hasColumn('category_id')) {
+            return true;
+        }
+        try {
+            $table = $this->db->table('pages');
+            if (defined('DB_TYPE') && DB_TYPE === 'mysql') {
+                $this->db->query('ALTER TABLE `' . $table . '` ADD COLUMN `category_id` INT UNSIGNED DEFAULT 0');
+            } else {
+                $this->db->query('ALTER TABLE ' . $table . ' ADD COLUMN category_id INTEGER DEFAULT 0');
+                $this->db->query('CREATE INDEX IF NOT EXISTS ' . $table . '_idx_category ON ' . $table . '(category_id)');
+            }
+            return true;
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
+    /**
      * 新增单页
      */
     public function add($data) {
-        $fields = ['name', 'alias', 'keywords', 'description', 'content', 'image', 'template', 'status'];
+        $fields = ['name', 'alias', 'seo_title', 'keywords', 'description', 'content', 'image', 'template', 'status'];
         $insert = [];
         foreach ($fields as $f) {
             $insert[$f] = $data[$f] ?? '';
@@ -75,6 +164,9 @@ class PageModel extends Model
         if (empty($insert['template'])) {
             $insert['template'] = 'about.html';
         }
+        if ($this->hasColumn('category_id')) {
+            $insert['category_id'] = (int)($data['category_id'] ?? 0);
+        }
         $insert['create_time'] = time();
         $insert['update_time'] = time();
         return $this->insert($insert);
@@ -84,7 +176,7 @@ class PageModel extends Model
      * 编辑单页
      */
     public function edit($id, $data) {
-        $fields = ['name', 'alias', 'keywords', 'description', 'content', 'image', 'template', 'status'];
+        $fields = ['name', 'alias', 'seo_title', 'keywords', 'description', 'content', 'image', 'template', 'status'];
         $update = [];
         foreach ($fields as $f) {
             if (isset($data[$f])) {
@@ -93,6 +185,9 @@ class PageModel extends Model
         }
         if (isset($update['status'])) {
             $update['status'] = (int)$update['status'];
+        }
+        if ($this->hasColumn('category_id') && isset($data['category_id'])) {
+            $update['category_id'] = (int)$data['category_id'];
         }
         $update['update_time'] = time();
         return $this->updateById($id, $update);

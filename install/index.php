@@ -43,7 +43,7 @@ if (file_exists($lockFile) && !isset($_GET['done'])) {
     <div class="icon">&#9989;</div>
     <h2>qbcms 已安装</h2>
     <p>系统检测到已存在安装锁定文件，无需重复安装。</p>
-    <p>若需重新安装，请删除以下文件后刷新本页：<br><code>install/.installed</code></p>
+    <p>若需重新安装，请删除以下文件后刷新本页：<br><code>install/.installed</code>（旧版本为 <code>install/install.lock</code>）</p>
     <a href="../" class="btn">返回首页</a>
 </div>
 </body>
@@ -80,6 +80,47 @@ function e($s) { return htmlspecialchars($s, ENT_QUOTES, 'UTF-8'); }
 function redirect($url) { header("Location: $url"); exit; }
 
 /**
+ * 渲染“安装正在进行中”阻断页（HTTP 409）
+ *
+ * 并发/重复点击安装时不再继续建表与写入初始数据，而是直接返回本页：
+ * 避免两条请求同时建表、重复写入管理员等初始数据（1062 唯一键冲突）造成半成品数据库。
+ *
+ * @param int $waitSec 建议等待秒数（用于提示与自动刷新）
+ */
+function renderInstallingPage($waitSec = 60) {
+    $waitSec = max(5, (int)$waitSec);
+    ?>
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>qbcms 安装进行中</title>
+<style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; background: #f5f7fa; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; }
+    .box { background: #fff; border-radius: 8px; box-shadow: 0 2px 12px rgba(0,0,0,0.08); padding: 48px; text-align: center; max-width: 540px; }
+    .spin { width: 38px; height: 38px; margin: 0 auto 16px; border: 4px solid #e5e7eb; border-top-color: #4A6CF7; border-radius: 50%; animation: sp 1s linear infinite; }
+    @keyframes sp { to { transform: rotate(360deg); } }
+    h2 { color: #333; margin: 0 0 12px; font-size: 22px; }
+    p { color: #666; line-height: 1.7; margin: 0 0 14px; font-size: 14px; }
+    .hint { font-size: 13px; color: #999; margin: 0; }
+</style>
+</head>
+<body>
+<div class="box">
+    <div class="spin"></div>
+    <h2>安装正在进行中</h2>
+    <p>检测到已有一条安装请求正在执行（可能因重复点击或打开了多个安装页面）。<br>
+       系统已阻止本次重复提交，请耐心等待当前安装完成。</p>
+    <p class="hint">本页将在约 <?php echo $waitSec; ?> 秒后自动刷新；若长时间无变化，请稍后重新打开安装页面查看结果。</p>
+</div>
+<script>setTimeout(function(){ window.location.reload(); }, <?php echo $waitSec * 1000; ?>);</script>
+</body>
+</html>
+    <?php
+}
+
+/**
  * 环境检测
  */
 function checkEnv() {
@@ -87,8 +128,8 @@ function checkEnv() {
 
     // PHP 版本
     $checks['php'] = [
-        'name' => 'PHP 版本 >= 7.0',
-        'pass' => version_compare(PHP_VERSION, '7.0.0', '>='),
+        'name' => 'PHP 版本 >= 7.3',
+        'pass' => version_compare(PHP_VERSION, '7.3.0', '>='),
         'current' => '当前: ' . PHP_VERSION,
     ];
 
@@ -121,21 +162,35 @@ function checkEnv() {
         'current' => $hasDriver ? '满足' : '无可用数据库驱动',
     ];
 
-    // 目录写权限
+// 目录/文件写权限
+    // 注意：config.php 是文件路径，不存在时不能 mkdir（否则会被建成目录，导致后续写配置失败）；
+    // 文件不存在时应检查其所在目录是否可写。
     $writePaths = [
-        'config' => ROOT_PATH . '/config.php',
-        'cache' => ROOT_PATH . '/cache',
-        'uploads' => ROOT_PATH . '/uploads',
-        'data' => ROOT_PATH . '/data',
+        'config' => ['path' => ROOT_PATH . '/config.php', 'type' => 'file'],
+        'cache' => ['path' => ROOT_PATH . '/cache', 'type' => 'dir'],
+        'uploads' => ['path' => ROOT_PATH . '/uploads', 'type' => 'dir'],
+        'data' => ['path' => ROOT_PATH . '/data', 'type' => 'dir'],
     ];
-    foreach ($writePaths as $key => $path) {
-        if (!file_exists($path)) {
+    foreach ($writePaths as $key => $item) {
+        $path = $item['path'];
+        if ($item['type'] === 'dir' && !file_exists($path)) {
             @mkdir($path, 0755, true);
         }
+        if ($item['type'] === 'file' && is_dir($path)) {
+            // 文件路径被目录占用（历史缺陷遗留），视为不可写
+            $checks['write_' . $key] = [
+                'name' => '可写: ' . basename($path),
+                'pass' => false,
+                'current' => '路径被目录占用',
+            ];
+            continue;
+        }
+        $target = ($item['type'] === 'dir') ? $path : (file_exists($path) ? $path : dirname($path));
+        $writable = is_writable($target);
         $checks['write_' . $key] = [
             'name' => '可写: ' . basename($path),
-            'pass' => is_writable($path),
-            'current' => is_writable($path) ? '可写' : '不可写',
+            'pass' => $writable,
+            'current' => $writable ? '可写' : '不可写',
         ];
     }
 
@@ -152,6 +207,7 @@ function getTableSQL($dbType, $prefix) {
         $sqls['admins'] = "CREATE TABLE IF NOT EXISTS {$prefix}admins (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             username TEXT NOT NULL UNIQUE,
+            nickname TEXT DEFAULT '',
             password TEXT NOT NULL,
             role_id INTEGER DEFAULT 0,
             login_time INTEGER DEFAULT 0,
@@ -167,11 +223,22 @@ function getTableSQL($dbType, $prefix) {
             image TEXT,
             description TEXT,
             template TEXT,
-            article_template TEXT,
+article_template TEXT,
             sort_order INTEGER DEFAULT 0,
             status INTEGER DEFAULT 1,
             seo_title TEXT,
             keywords TEXT,
+            model VARCHAR(32) NOT NULL DEFAULT 'article',
+            is_visible INTEGER NOT NULL DEFAULT 1,
+member_read INTEGER NOT NULL DEFAULT 0,
+            member_post INTEGER NOT NULL DEFAULT 0,
+            member_roles TEXT NOT NULL DEFAULT '',
+            member_restrict TEXT NOT NULL DEFAULT 'inherit',
+            topic_id INTEGER NOT NULL DEFAULT 0,
+            page_id INTEGER NOT NULL DEFAULT 0,
+            link_type TEXT NOT NULL DEFAULT 'default',
+            link_url TEXT NOT NULL DEFAULT '',
+            link_target INTEGER NOT NULL DEFAULT 0,
             create_time INTEGER DEFAULT 0
         )";
 
@@ -236,9 +303,11 @@ function getTableSQL($dbType, $prefix) {
             create_time INTEGER DEFAULT 0
         )";
 
-        $sqls['article_likes'] = "CREATE TABLE IF NOT EXISTS {$prefix}article_likes (
+$sqls['article_likes'] = "CREATE TABLE IF NOT EXISTS {$prefix}article_likes (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             article_id INTEGER DEFAULT 0,
+            target_type TEXT DEFAULT 'article',
+            target_key TEXT NOT NULL DEFAULT '',
             member_id INTEGER DEFAULT 0,
             is_member INTEGER DEFAULT 0,
             ip TEXT,
@@ -247,12 +316,16 @@ function getTableSQL($dbType, $prefix) {
             update_time INTEGER DEFAULT 0
         )";
 
-        $sqls['article_favorites'] = "CREATE TABLE IF NOT EXISTS {$prefix}article_favorites (
+$sqls['article_favorites'] = "CREATE TABLE IF NOT EXISTS {$prefix}article_favorites (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             article_id INTEGER DEFAULT 0,
+            target_type TEXT DEFAULT 'article',
+            target_key TEXT NOT NULL DEFAULT '',
             member_id INTEGER DEFAULT 0,
             create_time INTEGER DEFAULT 0
         )";
+
+        $sqls['article_favorites_ukey'] = "CREATE UNIQUE INDEX IF NOT EXISTS {$prefix}fav_unique ON {$prefix}article_favorites(member_id, article_id, target_type, target_key)";
 
         $sqls['settings'] = "CREATE TABLE IF NOT EXISTS {$prefix}settings (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -268,21 +341,28 @@ function getTableSQL($dbType, $prefix) {
             keywords TEXT,
             description TEXT,
             image TEXT,
-            template TEXT,
+template TEXT,
             sort_order INTEGER DEFAULT 0,
+            member_only INTEGER NOT NULL DEFAULT 0,
             status INTEGER DEFAULT 1
         )";
 
-        $sqls['comments'] = "CREATE TABLE IF NOT EXISTS {$prefix}comments (
+$sqls['comments'] = "CREATE TABLE IF NOT EXISTS {$prefix}comments (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             article_id INTEGER DEFAULT 0,
+            target_type TEXT DEFAULT 'article',
+            target_key TEXT NOT NULL DEFAULT '',
             author TEXT NOT NULL,
             email TEXT,
             content TEXT NOT NULL,
             ip TEXT,
-            status INTEGER DEFAULT 1,
+status INTEGER DEFAULT 1,
             create_time INTEGER DEFAULT 0,
-            member_id INTEGER DEFAULT 0
+            member_id INTEGER DEFAULT 0,
+            reply TEXT,
+            reply_time INTEGER DEFAULT 0,
+            reply_update_time INTEGER DEFAULT 0,
+            reply_admin TEXT
         )";
 
         $sqls['guestbook'] = "CREATE TABLE IF NOT EXISTS {$prefix}guestbook (
@@ -298,7 +378,8 @@ function getTableSQL($dbType, $prefix) {
             category_id INTEGER DEFAULT 0,
             is_private INTEGER DEFAULT 0,
             reply TEXT,
-            reply_time INTEGER DEFAULT 0,
+reply_time INTEGER DEFAULT 0,
+            reply_update_time INTEGER DEFAULT 0,
             reply_admin TEXT
         )";
 
@@ -338,9 +419,11 @@ function getTableSQL($dbType, $prefix) {
             image TEXT,
             template TEXT DEFAULT 'about.html',
             status INTEGER DEFAULT 1,
+            category_id INTEGER DEFAULT 0,
             create_time INTEGER DEFAULT 0,
             update_time INTEGER DEFAULT 0
         )";
+        $sqls['pages_idx_category'] = "CREATE INDEX IF NOT EXISTS {$prefix}pages_idx_category ON {$prefix}pages(category_id)";
 
         $sqls['tags'] = "CREATE TABLE IF NOT EXISTS {$prefix}tags (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -465,12 +548,32 @@ function getTableSQL($dbType, $prefix) {
         $sqls['password_resets'] = "CREATE TABLE IF NOT EXISTS {$prefix}password_resets (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             email TEXT NOT NULL,
+            channel TEXT NOT NULL DEFAULT 'email',
+            target TEXT NOT NULL DEFAULT '',
             token TEXT NOT NULL,
             expires_at INTEGER NOT NULL,
             created_at INTEGER DEFAULT (strftime('%s', 'now')),
             used INTEGER DEFAULT 0,
             fail_count INTEGER DEFAULT 0
         )";
+
+        $sqls['sms_logs'] = "CREATE TABLE IF NOT EXISTS {$prefix}sms_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            phone TEXT NOT NULL,
+            scene TEXT DEFAULT '',
+            provider TEXT DEFAULT '',
+            template TEXT DEFAULT '',
+            params TEXT,
+            status INTEGER DEFAULT 0,
+            http_status INTEGER DEFAULT 0,
+            request_id TEXT DEFAULT '',
+            message TEXT DEFAULT '',
+            response TEXT,
+            ip TEXT DEFAULT '',
+            created_at INTEGER DEFAULT 0
+        )";
+        $sqls['sms_logs_idx_phone_time'] = "CREATE INDEX IF NOT EXISTS {$prefix}sms_logs_idx_phone_time ON {$prefix}sms_logs(phone, created_at)";
+        $sqls['sms_logs_idx_created'] = "CREATE INDEX IF NOT EXISTS {$prefix}sms_logs_idx_created ON {$prefix}sms_logs(created_at)";
 
         $sqls['login_attempts'] = "CREATE TABLE IF NOT EXISTS {$prefix}login_attempts (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -510,9 +613,214 @@ function getTableSQL($dbType, $prefix) {
             backup_dir TEXT NOT NULL DEFAULT '',
             ip TEXT NOT NULL DEFAULT '',
             admin_id INTEGER NOT NULL DEFAULT 0,
-            admin_name TEXT NOT NULL DEFAULT '',
+admin_name TEXT NOT NULL DEFAULT '',
             created_at INTEGER NOT NULL DEFAULT 0
         )";
+
+        // 波次 3：动态内容模型 / 字段引擎（只增表，不改既有表结构）
+        $sqls['models'] = "CREATE TABLE IF NOT EXISTS {$prefix}models (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name VARCHAR(32) NOT NULL,
+            title VARCHAR(100) NOT NULL DEFAULT '',
+            table_name VARCHAR(64) NOT NULL DEFAULT '',
+            is_system INTEGER NOT NULL DEFAULT 0,
+            description VARCHAR(500) NOT NULL DEFAULT '',
+            options TEXT NOT NULL,
+            status INTEGER NOT NULL DEFAULT 1,
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            create_time INTEGER NOT NULL DEFAULT 0,
+            update_time INTEGER NOT NULL DEFAULT 0
+        )";
+        // 唯一约束改为显式索引（与 ModelSchema::ensure() 的索引名一致，避免两套结构发散）
+        $sqls['models_ukey_name'] = "CREATE UNIQUE INDEX IF NOT EXISTS {$prefix}models_ukey_name ON {$prefix}models(name)";
+        $sqls['models_status_idx'] = "CREATE INDEX IF NOT EXISTS {$prefix}models_status_idx ON {$prefix}models(status, sort_order)";
+
+        $sqls['model_fields'] = "CREATE TABLE IF NOT EXISTS {$prefix}model_fields (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            model_id INTEGER NOT NULL DEFAULT 0,
+            name VARCHAR(64) NOT NULL,
+            title VARCHAR(100) NOT NULL DEFAULT '',
+            type VARCHAR(32) NOT NULL DEFAULT 'text',
+            length INTEGER NOT NULL DEFAULT 0,
+            required INTEGER NOT NULL DEFAULT 0,
+            index_type VARCHAR(10) NOT NULL DEFAULT '',
+            default_value TEXT,
+            options TEXT NOT NULL,
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            searchable INTEGER NOT NULL DEFAULT 0,
+            locked INTEGER NOT NULL DEFAULT 0,
+            label_locked INTEGER NOT NULL DEFAULT 0,
+            status INTEGER NOT NULL DEFAULT 1,
+            create_time INTEGER NOT NULL DEFAULT 0,
+            update_time INTEGER NOT NULL DEFAULT 0
+        )";
+$sqls['model_fields_ukey'] = "CREATE UNIQUE INDEX IF NOT EXISTS {$prefix}model_fields_ukey ON {$prefix}model_fields(model_id, name)";
+        $sqls['model_fields_sort_idx'] = "CREATE INDEX IF NOT EXISTS {$prefix}model_fields_sort_idx ON {$prefix}model_fields(model_id, sort_order)";
+
+        // B0 业务域：通用业务记录 + 站内信（与 BusinessSchema 定义一致，只增表）
+        $sqls['business'] = "CREATE TABLE IF NOT EXISTS {$prefix}business (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            biz_type VARCHAR(32) NOT NULL DEFAULT '',
+            model VARCHAR(64) NOT NULL DEFAULT '',
+            target_id INTEGER NOT NULL DEFAULT 0,
+            form_id INTEGER NOT NULL DEFAULT 0,
+            member_id INTEGER NOT NULL DEFAULT 0,
+            title VARCHAR(255) NOT NULL DEFAULT '',
+            payload TEXT NOT NULL,
+            status INTEGER NOT NULL DEFAULT 0,
+            admin_note TEXT NOT NULL,
+            handler_id INTEGER NOT NULL DEFAULT 0,
+            audit_lock INTEGER NOT NULL DEFAULT 0,
+            create_time INTEGER NOT NULL DEFAULT 0,
+            update_time INTEGER NOT NULL DEFAULT 0
+        )";
+        $sqls['business_member_idx'] = "CREATE INDEX IF NOT EXISTS {$prefix}business_member_idx ON {$prefix}business(member_id, status, create_time)";
+        $sqls['business_type_idx'] = "CREATE INDEX IF NOT EXISTS {$prefix}business_type_idx ON {$prefix}business(biz_type, status)";
+        $sqls['business_target_idx'] = "CREATE INDEX IF NOT EXISTS {$prefix}business_target_idx ON {$prefix}business(model, target_id)";
+
+        $sqls['message'] = "CREATE TABLE IF NOT EXISTS {$prefix}message (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            member_id INTEGER NOT NULL DEFAULT 0,
+            biz_type VARCHAR(32) NOT NULL DEFAULT '',
+            business_id INTEGER NOT NULL DEFAULT 0,
+            title VARCHAR(255) NOT NULL DEFAULT '',
+            content TEXT NOT NULL,
+            is_read INTEGER NOT NULL DEFAULT 0,
+            type VARCHAR(16) NOT NULL DEFAULT 'business',
+            sender_id INTEGER NOT NULL DEFAULT 0,
+            batch_id VARCHAR(32) NOT NULL DEFAULT '',
+            create_time INTEGER NOT NULL DEFAULT 0
+        )";
+        $sqls['message_member_idx'] = "CREATE INDEX IF NOT EXISTS {$prefix}message_member_idx ON {$prefix}message(member_id, is_read, create_time)";
+        $sqls['message_business_idx'] = "CREATE INDEX IF NOT EXISTS {$prefix}message_business_idx ON {$prefix}message(business_id)";
+
+        // B0 业务域：表单定义表（业务提交统一入口，按 biz_type 一条）
+        $sqls['form_def'] = "CREATE TABLE IF NOT EXISTS {$prefix}form_def (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            biz_type VARCHAR(32) NOT NULL DEFAULT '',
+            name VARCHAR(100) NOT NULL DEFAULT '',
+            fields TEXT NOT NULL,
+            status INTEGER NOT NULL DEFAULT 1,
+            create_time INTEGER NOT NULL DEFAULT 0,
+            update_time INTEGER NOT NULL DEFAULT 0
+        )";
+        $sqls['form_def_ukey_biz'] = "CREATE UNIQUE INDEX IF NOT EXISTS {$prefix}form_def_ukey_biz ON {$prefix}form_def(biz_type)";
+
+        // B2 业务类型表：业务类型的真源（代码 defaults 只作种子）
+        $sqls['business_type'] = "CREATE TABLE IF NOT EXISTS {$prefix}business_type (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            biz_key VARCHAR(32) NOT NULL DEFAULT '',
+            name VARCHAR(100) NOT NULL DEFAULT '',
+            perm VARCHAR(32) NOT NULL DEFAULT '',
+            model VARCHAR(64) NOT NULL DEFAULT '',
+            form_key VARCHAR(32) NOT NULL DEFAULT '',
+            route VARCHAR(100) NOT NULL DEFAULT '',
+            trade INTEGER NOT NULL DEFAULT 0,
+            writes_content INTEGER NOT NULL DEFAULT 1,
+            publish_status INTEGER NOT NULL DEFAULT -1,
+            enabled INTEGER NOT NULL DEFAULT 1,
+            capacity INTEGER NOT NULL DEFAULT 0,
+            default_category_id INTEGER NOT NULL DEFAULT 0,
+            fee_enabled INTEGER NOT NULL DEFAULT 0,
+            fee_amount INTEGER NOT NULL DEFAULT 0,
+            fee_title VARCHAR(100) NOT NULL DEFAULT '',
+            fee_refundable INTEGER NOT NULL DEFAULT 0,
+            fee_methods VARCHAR(64) NOT NULL DEFAULT '',
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            remark VARCHAR(255) NOT NULL DEFAULT '',
+            is_system INTEGER NOT NULL DEFAULT 0,
+            create_time INTEGER NOT NULL DEFAULT 0,
+            update_time INTEGER NOT NULL DEFAULT 0
+        )";
+        $sqls['business_type_ukey_key'] = "CREATE UNIQUE INDEX IF NOT EXISTS {$prefix}business_type_ukey_key ON {$prefix}business_type(biz_key)";
+        $sqls['business_type_enabled_idx'] = "CREATE INDEX IF NOT EXISTS {$prefix}business_type_enabled_idx ON {$prefix}business_type(enabled, sort_order)";
+
+        // P0 提交防护：频率限制与短时去重（attempt 尝试 / submit 成功指纹）
+        $sqls['business_guard'] = "CREATE TABLE IF NOT EXISTS {$prefix}business_guard (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            scope VARCHAR(16) NOT NULL DEFAULT 'attempt',
+            key_hash VARCHAR(64) NOT NULL DEFAULT '',
+            member_id INTEGER NOT NULL DEFAULT 0,
+            ip VARCHAR(45) NOT NULL DEFAULT '',
+            biz_type VARCHAR(32) NOT NULL DEFAULT '',
+            business_id INTEGER NOT NULL DEFAULT 0,
+            create_time INTEGER NOT NULL DEFAULT 0
+        )";
+        $sqls['business_guard_key_idx'] = "CREATE INDEX IF NOT EXISTS {$prefix}business_guard_key_idx ON {$prefix}business_guard(key_hash, create_time)";
+        $sqls['business_guard_member_idx'] = "CREATE INDEX IF NOT EXISTS {$prefix}business_guard_member_idx ON {$prefix}business_guard(member_id, create_time)";
+        $sqls['business_guard_ip_idx'] = "CREATE INDEX IF NOT EXISTS {$prefix}business_guard_ip_idx ON {$prefix}business_guard(ip, create_time)";
+
+        // P0 流转日志：每次状态变更/撤回/重提留痕，处理意见可追溯
+        $sqls['business_log'] = "CREATE TABLE IF NOT EXISTS {$prefix}business_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            business_id INTEGER NOT NULL DEFAULT 0,
+            biz_type VARCHAR(32) NOT NULL DEFAULT '',
+            from_status INTEGER NOT NULL DEFAULT -1,
+            to_status INTEGER NOT NULL DEFAULT -1,
+            handler_id INTEGER NOT NULL DEFAULT 0,
+            note TEXT NOT NULL,
+            event VARCHAR(20) NOT NULL DEFAULT 'transition',
+            create_time INTEGER NOT NULL DEFAULT 0
+        )";
+        $sqls['business_log_biz_idx'] = "CREATE INDEX IF NOT EXISTS {$prefix}business_log_biz_idx ON {$prefix}business_log(business_id, create_time)";
+
+        // P3 交易最小骨架：交易记录（金额以分为单位，收款状态人工登记）
+        $sqls['business_trade'] = "CREATE TABLE IF NOT EXISTS {$prefix}business_trade (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            business_id INTEGER NOT NULL DEFAULT 0,
+            biz_type VARCHAR(32) NOT NULL DEFAULT '',
+            amount INTEGER NOT NULL DEFAULT 0,
+            quantity INTEGER NOT NULL DEFAULT 1,
+            pay_status INTEGER NOT NULL DEFAULT 0,
+            note TEXT NOT NULL,
+            operator_id INTEGER NOT NULL DEFAULT 0,
+            paid_time INTEGER NOT NULL DEFAULT 0,
+            refund_time INTEGER NOT NULL DEFAULT 0,
+            create_time INTEGER NOT NULL DEFAULT 0,
+            update_time INTEGER NOT NULL DEFAULT 0
+        )";
+        $sqls['business_trade_ukey_biz'] = "CREATE UNIQUE INDEX IF NOT EXISTS {$prefix}business_trade_ukey_biz ON {$prefix}business_trade(business_id)";
+        $sqls['business_trade_status_idx'] = "CREATE INDEX IF NOT EXISTS {$prefix}business_trade_status_idx ON {$prefix}business_trade(pay_status, create_time)";
+
+        // 支付订单：需先付款才受理的业务（应聘保证金）下单时生成
+        $sqls['payment_order'] = "CREATE TABLE IF NOT EXISTS {$prefix}payment_order (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            order_no VARCHAR(40) NOT NULL DEFAULT '',
+            business_id INTEGER NOT NULL DEFAULT 0,
+            biz_type VARCHAR(32) NOT NULL DEFAULT '',
+            member_id INTEGER NOT NULL DEFAULT 0,
+            amount INTEGER NOT NULL DEFAULT 0,
+            pay_method VARCHAR(16) NOT NULL DEFAULT '',
+            status INTEGER NOT NULL DEFAULT 0,
+            scene VARCHAR(16) NOT NULL DEFAULT 'business',
+            subject VARCHAR(128) NOT NULL DEFAULT '',
+            client_ip VARCHAR(45) NOT NULL DEFAULT '',
+            channel_trade_no VARCHAR(64) NOT NULL DEFAULT '',
+            prepay_id VARCHAR(64) NOT NULL DEFAULT '',
+            pay_url TEXT NULL,
+            channel_status VARCHAR(32) NOT NULL DEFAULT '',
+            last_query_time INTEGER NOT NULL DEFAULT 0,
+            refund_status INTEGER NOT NULL DEFAULT 0,
+            refund_no VARCHAR(64) NOT NULL DEFAULT '',
+            refund_amount INTEGER NOT NULL DEFAULT 0,
+            refund_id VARCHAR(64) NOT NULL DEFAULT '',
+            refund_reason TEXT NULL,
+            refund_request_time INTEGER NOT NULL DEFAULT 0,
+            refund_audit_time INTEGER NOT NULL DEFAULT 0,
+            refund_auditor_id INTEGER NOT NULL DEFAULT 0,
+            refund_reject_reason TEXT NULL,
+            refund_operator_id INTEGER NOT NULL DEFAULT 0,
+            extra TEXT NULL,
+            note TEXT NOT NULL,
+            operator_id INTEGER NOT NULL DEFAULT 0,
+            paid_time INTEGER NOT NULL DEFAULT 0,
+            refund_time INTEGER NOT NULL DEFAULT 0,
+            create_time INTEGER NOT NULL DEFAULT 0,
+            update_time INTEGER NOT NULL DEFAULT 0
+        )";
+        $sqls['payment_order_ukey_no'] = "CREATE UNIQUE INDEX IF NOT EXISTS {$prefix}payment_order_ukey_no ON {$prefix}payment_order(order_no)";
+        $sqls['payment_order_biz_idx'] = "CREATE INDEX IF NOT EXISTS {$prefix}payment_order_biz_idx ON {$prefix}payment_order(business_id)";
+        $sqls['payment_order_status_idx'] = "CREATE INDEX IF NOT EXISTS {$prefix}payment_order_status_idx ON {$prefix}payment_order(status, create_time)";
     } else {
         // MySQL
         $engine = 'InnoDB';
@@ -521,6 +829,7 @@ function getTableSQL($dbType, $prefix) {
         $sqls['admins'] = "CREATE TABLE IF NOT EXISTS `{$prefix}admins` (
             `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
             `username` VARCHAR(50) NOT NULL UNIQUE,
+            `nickname` VARCHAR(60) DEFAULT '',
             `password` VARCHAR(255) NOT NULL,
             `role_id` INT UNSIGNED DEFAULT 0,
             `login_time` INT UNSIGNED DEFAULT 0,
@@ -539,8 +848,19 @@ function getTableSQL($dbType, $prefix) {
             `article_template` VARCHAR(50),
             `sort_order` INT DEFAULT 0,
             `status` TINYINT DEFAULT 1,
-            `seo_title` VARCHAR(200),
+`seo_title` VARCHAR(200),
             `keywords` VARCHAR(200),
+            `model` VARCHAR(32) NOT NULL DEFAULT 'article',
+            `is_visible` TINYINT NOT NULL DEFAULT 1,
+`member_read` TINYINT NOT NULL DEFAULT 0,
+            `member_post` TINYINT NOT NULL DEFAULT 0,
+            `member_roles` VARCHAR(200) NOT NULL DEFAULT '',
+            `member_restrict` VARCHAR(10) NOT NULL DEFAULT 'inherit',
+            `topic_id` INT UNSIGNED NOT NULL DEFAULT 0,
+            `page_id` INT UNSIGNED NOT NULL DEFAULT 0,
+            `link_type` VARCHAR(20) NOT NULL DEFAULT 'default',
+            `link_url` VARCHAR(255) NOT NULL DEFAULT '',
+            `link_target` TINYINT NOT NULL DEFAULT 0,
             `create_time` INT UNSIGNED DEFAULT 0,
             INDEX (`parent_id`),
             INDEX (`status`)
@@ -620,8 +940,9 @@ function getTableSQL($dbType, $prefix) {
 
         $sqls['guestbook_category'] = "CREATE TABLE IF NOT EXISTS `{$prefix}guestbook_category` (
             `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-            `name` VARCHAR(50) NOT NULL,
+`name` VARCHAR(50) NOT NULL,
             `sort_order` INT DEFAULT 0,
+            `member_only` TINYINT NOT NULL DEFAULT 0,
             `status` TINYINT DEFAULT 1,
             INDEX (`status`)
         ) ENGINE={$engine} DEFAULT CHARSET={$charset}";
@@ -633,16 +954,22 @@ function getTableSQL($dbType, $prefix) {
             `description` VARCHAR(200)
         ) ENGINE={$engine} DEFAULT CHARSET={$charset}";
 
-        $sqls['comments'] = "CREATE TABLE IF NOT EXISTS `{$prefix}comments` (
+$sqls['comments'] = "CREATE TABLE IF NOT EXISTS `{$prefix}comments` (
             `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
             `article_id` INT UNSIGNED DEFAULT 0,
+            `target_type` VARCHAR(20) NOT NULL DEFAULT 'article',
+            `target_key` VARCHAR(64) NOT NULL DEFAULT '',
             `author` VARCHAR(50) NOT NULL,
             `email` VARCHAR(100),
             `content` TEXT NOT NULL,
             `ip` VARCHAR(45),
             `status` TINYINT DEFAULT 1,
             `create_time` INT UNSIGNED DEFAULT 0,
-            `member_id` INT UNSIGNED DEFAULT 0,
+`member_id` INT UNSIGNED DEFAULT 0,
+            `reply` TEXT,
+            `reply_time` INT UNSIGNED DEFAULT 0,
+            `reply_update_time` INT UNSIGNED DEFAULT 0,
+            `reply_admin` VARCHAR(255) DEFAULT '',
             INDEX (`article_id`),
             INDEX (`status`),
             INDEX (`member_id`)
@@ -661,7 +988,8 @@ function getTableSQL($dbType, $prefix) {
             `category_id` INT UNSIGNED DEFAULT 0,
             `is_private` TINYINT DEFAULT 0,
             `reply` TEXT,
-            `reply_time` INT UNSIGNED DEFAULT 0,
+`reply_time` INT UNSIGNED DEFAULT 0,
+            `reply_update_time` INT UNSIGNED DEFAULT 0,
             `reply_admin` TEXT,
             INDEX (`status`),
             INDEX (`member_id`),
@@ -669,9 +997,11 @@ function getTableSQL($dbType, $prefix) {
             INDEX (`is_private`)
         ) ENGINE={$engine} DEFAULT CHARSET={$charset}";
 
-        $sqls['article_likes'] = "CREATE TABLE IF NOT EXISTS `{$prefix}article_likes` (
+$sqls['article_likes'] = "CREATE TABLE IF NOT EXISTS `{$prefix}article_likes` (
             `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-            `article_id` INT UNSIGNED DEFAULT 0,
+`article_id` INT UNSIGNED DEFAULT 0,
+            `target_type` VARCHAR(20) NOT NULL DEFAULT 'article',
+            `target_key` VARCHAR(64) NOT NULL DEFAULT '',
             `member_id` INT UNSIGNED DEFAULT 0,
             `is_member` TINYINT DEFAULT 0,
             `ip` VARCHAR(45),
@@ -683,14 +1013,17 @@ function getTableSQL($dbType, $prefix) {
             INDEX (`ip`, `article_id`)
         ) ENGINE={$engine} DEFAULT CHARSET={$charset}";
 
-        $sqls['article_favorites'] = "CREATE TABLE IF NOT EXISTS `{$prefix}article_favorites` (
+$sqls['article_favorites'] = "CREATE TABLE IF NOT EXISTS `{$prefix}article_favorites` (
             `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
             `article_id` INT UNSIGNED DEFAULT 0,
+            `target_type` VARCHAR(20) NOT NULL DEFAULT 'article',
+            `target_key` VARCHAR(64) NOT NULL DEFAULT '',
             `member_id` INT UNSIGNED DEFAULT 0,
             `create_time` INT UNSIGNED DEFAULT 0,
             INDEX (`article_id`),
             INDEX (`member_id`),
-            UNIQUE KEY `fav_unique` (`member_id`, `article_id`)
+            INDEX (`target_type`),
+            UNIQUE KEY `fav_unique` (`member_id`, `article_id`, `target_type`, `target_key`)
         ) ENGINE={$engine} DEFAULT CHARSET={$charset}";
 
         $sqls['admin_roles'] = "CREATE TABLE IF NOT EXISTS `{$prefix}admin_roles` (
@@ -772,10 +1105,12 @@ function getTableSQL($dbType, $prefix) {
             `image` VARCHAR(255),
             `template` VARCHAR(50) DEFAULT 'about.html',
             `status` TINYINT DEFAULT 1,
+            `category_id` INT UNSIGNED DEFAULT 0,
             `create_time` INT UNSIGNED DEFAULT 0,
             `update_time` INT UNSIGNED DEFAULT 0,
             INDEX (`alias`),
-            INDEX (`status`)
+            INDEX (`status`),
+            INDEX (`category_id`)
         ) ENGINE={$engine} DEFAULT CHARSET={$charset}";
 
         $sqls['tags'] = "CREATE TABLE IF NOT EXISTS `{$prefix}tags` (
@@ -841,6 +1176,8 @@ function getTableSQL($dbType, $prefix) {
         $sqls['password_resets'] = "CREATE TABLE IF NOT EXISTS `{$prefix}password_resets` (
             `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
             `email` VARCHAR(100) NOT NULL,
+            `channel` VARCHAR(16) NOT NULL DEFAULT 'email',
+            `target` VARCHAR(128) NOT NULL DEFAULT '',
             `token` VARCHAR(64) NOT NULL,
             `expires_at` INT UNSIGNED NOT NULL,
             `created_at` INT UNSIGNED DEFAULT 0,
@@ -848,6 +1185,24 @@ function getTableSQL($dbType, $prefix) {
             `fail_count` INT UNSIGNED DEFAULT 0,
             INDEX (`email`),
             INDEX (`token`)
+        ) ENGINE={$engine} DEFAULT CHARSET={$charset}";
+
+        $sqls['sms_logs'] = "CREATE TABLE IF NOT EXISTS `{$prefix}sms_logs` (
+            `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            `phone` VARCHAR(32) NOT NULL,
+            `scene` VARCHAR(32) DEFAULT '',
+            `provider` VARCHAR(20) DEFAULT '',
+            `template` VARCHAR(64) DEFAULT '',
+            `params` TEXT,
+            `status` TINYINT DEFAULT 0,
+            `http_status` INT DEFAULT 0,
+            `request_id` VARCHAR(64) DEFAULT '',
+            `message` VARCHAR(255) DEFAULT '',
+            `response` TEXT,
+            `ip` VARCHAR(45) DEFAULT '',
+            `created_at` INT UNSIGNED DEFAULT 0,
+            KEY `idx_phone_time` (`phone`, `created_at`),
+            KEY `idx_created` (`created_at`)
         ) ENGINE={$engine} DEFAULT CHARSET={$charset}";
 
         $sqls['login_attempts'] = "CREATE TABLE IF NOT EXISTS `{$prefix}login_attempts` (
@@ -916,8 +1271,212 @@ function getTableSQL($dbType, $prefix) {
             `ip` VARCHAR(45) NOT NULL DEFAULT '',
             `admin_id` INT UNSIGNED NOT NULL DEFAULT 0,
             `admin_name` VARCHAR(50) NOT NULL DEFAULT '',
-            `created_at` INT UNSIGNED NOT NULL DEFAULT 0,
+`created_at` INT UNSIGNED NOT NULL DEFAULT 0,
             INDEX (`created_at`)
+        ) ENGINE={$engine} DEFAULT CHARSET={$charset}";
+
+        // 波次 3：动态内容模型 / 字段引擎（只增表，不改既有表结构）
+        $sqls['models'] = "CREATE TABLE IF NOT EXISTS `{$prefix}models` (
+            `id` INT AUTO_INCREMENT NOT NULL PRIMARY KEY,
+            `name` VARCHAR(32) NOT NULL,
+            `title` VARCHAR(100) NOT NULL DEFAULT '',
+            `table_name` VARCHAR(64) NOT NULL DEFAULT '',
+            `is_system` INT NOT NULL DEFAULT 0,
+            `description` VARCHAR(500) NOT NULL DEFAULT '',
+            `options` TEXT NOT NULL,
+            `status` INT NOT NULL DEFAULT 1,
+            `sort_order` INT NOT NULL DEFAULT 0,
+            `create_time` INT NOT NULL DEFAULT 0,
+            `update_time` INT NOT NULL DEFAULT 0,
+            UNIQUE KEY `models_ukey_name` (`name`),
+            KEY `models_status_idx` (`status`, `sort_order`)
+        ) ENGINE={$engine} DEFAULT CHARSET={$charset}";
+
+        $sqls['model_fields'] = "CREATE TABLE IF NOT EXISTS `{$prefix}model_fields` (
+            `id` INT AUTO_INCREMENT NOT NULL PRIMARY KEY,
+            `model_id` INT NOT NULL DEFAULT 0,
+            `name` VARCHAR(64) NOT NULL,
+            `title` VARCHAR(100) NOT NULL DEFAULT '',
+            `type` VARCHAR(32) NOT NULL DEFAULT 'text',
+            `length` INT NOT NULL DEFAULT 0,
+            `required` INT NOT NULL DEFAULT 0,
+            `index_type` VARCHAR(10) NOT NULL DEFAULT '',
+            `default_value` TEXT,
+            `options` TEXT NOT NULL,
+            `sort_order` INT NOT NULL DEFAULT 0,
+            `searchable` INT NOT NULL DEFAULT 0,
+            `locked` INT NOT NULL DEFAULT 0,
+            `label_locked` INT NOT NULL DEFAULT 0,
+            `status` INT NOT NULL DEFAULT 1,
+            `create_time` INT NOT NULL DEFAULT 0,
+            `update_time` INT NOT NULL DEFAULT 0,
+            UNIQUE KEY `model_fields_ukey` (`model_id`, `name`),
+KEY `model_fields_sort_idx` (`model_id`, `sort_order`)
+        ) ENGINE={$engine} DEFAULT CHARSET={$charset}";
+
+        // B0 业务域：通用业务记录 + 站内信（与 BusinessSchema 定义一致，只增表）
+        $sqls['business'] = "CREATE TABLE IF NOT EXISTS `{$prefix}business` (
+            `id` INT AUTO_INCREMENT NOT NULL PRIMARY KEY,
+            `biz_type` VARCHAR(32) NOT NULL DEFAULT '',
+            `model` VARCHAR(64) NOT NULL DEFAULT '',
+            `target_id` INT NOT NULL DEFAULT 0,
+            `form_id` INT NOT NULL DEFAULT 0,
+            `member_id` INT NOT NULL DEFAULT 0,
+            `title` VARCHAR(255) NOT NULL DEFAULT '',
+            `payload` TEXT NOT NULL,
+            `status` INT NOT NULL DEFAULT 0,
+            `admin_note` TEXT NOT NULL,
+            `handler_id` INT NOT NULL DEFAULT 0,
+            `audit_lock` INT NOT NULL DEFAULT 0,
+            `create_time` INT NOT NULL DEFAULT 0,
+            `update_time` INT NOT NULL DEFAULT 0,
+            KEY `business_member_idx` (`member_id`, `status`, `create_time`),
+            KEY `business_type_idx` (`biz_type`, `status`),
+            KEY `business_target_idx` (`model`, `target_id`)
+        ) ENGINE={$engine} DEFAULT CHARSET={$charset}";
+
+        $sqls['message'] = "CREATE TABLE IF NOT EXISTS `{$prefix}message` (
+            `id` INT AUTO_INCREMENT NOT NULL PRIMARY KEY,
+            `member_id` INT NOT NULL DEFAULT 0,
+            `biz_type` VARCHAR(32) NOT NULL DEFAULT '',
+            `business_id` INT NOT NULL DEFAULT 0,
+            `title` VARCHAR(255) NOT NULL DEFAULT '',
+            `content` TEXT NOT NULL,
+            `is_read` INT NOT NULL DEFAULT 0,
+            `type` VARCHAR(16) NOT NULL DEFAULT 'business',
+            `sender_id` INT NOT NULL DEFAULT 0,
+            `batch_id` VARCHAR(32) NOT NULL DEFAULT '',
+            `create_time` INT NOT NULL DEFAULT 0,
+            KEY `message_member_idx` (`member_id`, `is_read`, `create_time`),
+            KEY `message_business_idx` (`business_id`)
+        ) ENGINE={$engine} DEFAULT CHARSET={$charset}";
+
+        // B0 业务域：表单定义表（业务提交统一入口，按 biz_type 一条）
+        $sqls['form_def'] = "CREATE TABLE IF NOT EXISTS `{$prefix}form_def` (
+            `id` INT AUTO_INCREMENT NOT NULL PRIMARY KEY,
+            `biz_type` VARCHAR(32) NOT NULL DEFAULT '',
+            `name` VARCHAR(100) NOT NULL DEFAULT '',
+            `fields` TEXT NOT NULL,
+            `status` INT NOT NULL DEFAULT 1,
+            `create_time` INT NOT NULL DEFAULT 0,
+            `update_time` INT NOT NULL DEFAULT 0,
+            UNIQUE KEY `form_def_ukey_biz` (`biz_type`)
+        ) ENGINE={$engine} DEFAULT CHARSET={$charset}";
+
+        // B2 业务类型表：业务类型的真源（代码 defaults 只作种子）
+        $sqls['business_type'] = "CREATE TABLE IF NOT EXISTS `{$prefix}business_type` (
+            `id` INT AUTO_INCREMENT NOT NULL PRIMARY KEY,
+            `biz_key` VARCHAR(32) NOT NULL DEFAULT '',
+            `name` VARCHAR(100) NOT NULL DEFAULT '',
+            `perm` VARCHAR(32) NOT NULL DEFAULT '',
+            `model` VARCHAR(64) NOT NULL DEFAULT '',
+            `form_key` VARCHAR(32) NOT NULL DEFAULT '',
+            `route` VARCHAR(100) NOT NULL DEFAULT '',
+            `trade` INT NOT NULL DEFAULT 0,
+            `writes_content` INT NOT NULL DEFAULT 1,
+            `publish_status` INT NOT NULL DEFAULT -1,
+            `enabled` INT NOT NULL DEFAULT 1,
+            `capacity` INT NOT NULL DEFAULT 0,
+            `default_category_id` INT NOT NULL DEFAULT 0,
+            `fee_enabled` INT NOT NULL DEFAULT 0,
+            `fee_amount` INT NOT NULL DEFAULT 0,
+            `fee_title` VARCHAR(100) NOT NULL DEFAULT '',
+            `fee_refundable` INT NOT NULL DEFAULT 0,
+            `fee_methods` VARCHAR(64) NOT NULL DEFAULT '',
+            `sort_order` INT NOT NULL DEFAULT 0,
+            `remark` VARCHAR(255) NOT NULL DEFAULT '',
+            `is_system` INT NOT NULL DEFAULT 0,
+            `create_time` INT NOT NULL DEFAULT 0,
+            `update_time` INT NOT NULL DEFAULT 0,
+            UNIQUE KEY `business_type_ukey_key` (`biz_key`),
+            KEY `business_type_enabled_idx` (`enabled`, `sort_order`)
+        ) ENGINE={$engine} DEFAULT CHARSET={$charset}";
+
+        // P0 提交防护：频率限制与短时去重（attempt 尝试 / submit 成功指纹）
+        $sqls['business_guard'] = "CREATE TABLE IF NOT EXISTS `{$prefix}business_guard` (
+            `id` INT AUTO_INCREMENT NOT NULL PRIMARY KEY,
+            `scope` VARCHAR(16) NOT NULL DEFAULT 'attempt',
+            `key_hash` VARCHAR(64) NOT NULL DEFAULT '',
+            `member_id` INT NOT NULL DEFAULT 0,
+            `ip` VARCHAR(45) NOT NULL DEFAULT '',
+            `biz_type` VARCHAR(32) NOT NULL DEFAULT '',
+            `business_id` INT NOT NULL DEFAULT 0,
+            `create_time` INT NOT NULL DEFAULT 0,
+            KEY `business_guard_key_idx` (`key_hash`, `create_time`),
+            KEY `business_guard_member_idx` (`member_id`, `create_time`),
+            KEY `business_guard_ip_idx` (`ip`, `create_time`)
+        ) ENGINE={$engine} DEFAULT CHARSET={$charset}";
+
+        // P0 流转日志：每次状态变更/撤回/重提留痕，处理意见可追溯
+        $sqls['business_log'] = "CREATE TABLE IF NOT EXISTS `{$prefix}business_log` (
+            `id` INT AUTO_INCREMENT NOT NULL PRIMARY KEY,
+            `business_id` INT NOT NULL DEFAULT 0,
+            `biz_type` VARCHAR(32) NOT NULL DEFAULT '',
+            `from_status` INT NOT NULL DEFAULT -1,
+            `to_status` INT NOT NULL DEFAULT -1,
+            `handler_id` INT NOT NULL DEFAULT 0,
+            `note` TEXT NOT NULL,
+            `event` VARCHAR(20) NOT NULL DEFAULT 'transition',
+            `create_time` INT NOT NULL DEFAULT 0,
+            KEY `business_log_biz_idx` (`business_id`, `create_time`)
+        ) ENGINE={$engine} DEFAULT CHARSET={$charset}";
+
+        // P3 交易最小骨架：交易记录（金额以分为单位，收款状态人工登记）
+        $sqls['business_trade'] = "CREATE TABLE IF NOT EXISTS `{$prefix}business_trade` (
+            `id` INT AUTO_INCREMENT NOT NULL PRIMARY KEY,
+            `business_id` INT NOT NULL DEFAULT 0,
+            `biz_type` VARCHAR(32) NOT NULL DEFAULT '',
+            `amount` INT NOT NULL DEFAULT 0,
+            `quantity` INT NOT NULL DEFAULT 1,
+            `pay_status` INT NOT NULL DEFAULT 0,
+            `note` TEXT NOT NULL,
+            `operator_id` INT NOT NULL DEFAULT 0,
+            `paid_time` INT NOT NULL DEFAULT 0,
+            `refund_time` INT NOT NULL DEFAULT 0,
+            `create_time` INT NOT NULL DEFAULT 0,
+            `update_time` INT NOT NULL DEFAULT 0,
+            UNIQUE KEY `business_trade_ukey_biz` (`business_id`),
+            KEY `business_trade_status_idx` (`pay_status`, `create_time`)
+        ) ENGINE={$engine} DEFAULT CHARSET={$charset}";
+
+        // 支付订单：需先付款才受理的业务（应聘保证金）下单时生成
+        $sqls['payment_order'] = "CREATE TABLE IF NOT EXISTS `{$prefix}payment_order` (
+            `id` INT AUTO_INCREMENT NOT NULL PRIMARY KEY,
+            `order_no` VARCHAR(40) NOT NULL DEFAULT '',
+            `business_id` INT NOT NULL DEFAULT 0,
+            `biz_type` VARCHAR(32) NOT NULL DEFAULT '',
+            `member_id` INT NOT NULL DEFAULT 0,
+            `amount` INT NOT NULL DEFAULT 0,
+            `pay_method` VARCHAR(16) NOT NULL DEFAULT '',
+            `status` INT NOT NULL DEFAULT 0,
+            `scene` VARCHAR(16) NOT NULL DEFAULT 'business',
+            `subject` VARCHAR(128) NOT NULL DEFAULT '',
+            `client_ip` VARCHAR(45) NOT NULL DEFAULT '',
+            `channel_trade_no` VARCHAR(64) NOT NULL DEFAULT '',
+            `prepay_id` VARCHAR(64) NOT NULL DEFAULT '',
+            `pay_url` TEXT NULL,
+            `channel_status` VARCHAR(32) NOT NULL DEFAULT '',
+            `last_query_time` INT NOT NULL DEFAULT 0,
+            `refund_status` INT NOT NULL DEFAULT 0,
+            `refund_no` VARCHAR(64) NOT NULL DEFAULT '',
+            `refund_amount` INT NOT NULL DEFAULT 0,
+            `refund_id` VARCHAR(64) NOT NULL DEFAULT '',
+            `refund_reason` TEXT NULL,
+            `refund_request_time` INT NOT NULL DEFAULT 0,
+            `refund_audit_time` INT NOT NULL DEFAULT 0,
+            `refund_auditor_id` INT NOT NULL DEFAULT 0,
+            `refund_reject_reason` TEXT NULL,
+            `refund_operator_id` INT NOT NULL DEFAULT 0,
+            `extra` TEXT NULL,
+            `note` TEXT NOT NULL,
+            `operator_id` INT NOT NULL DEFAULT 0,
+            `paid_time` INT NOT NULL DEFAULT 0,
+            `refund_time` INT NOT NULL DEFAULT 0,
+            `create_time` INT NOT NULL DEFAULT 0,
+            `update_time` INT NOT NULL DEFAULT 0,
+            UNIQUE KEY `payment_order_ukey_no` (`order_no`),
+            KEY `payment_order_biz_idx` (`business_id`),
+            KEY `payment_order_status_idx` (`status`, `create_time`)
         ) ENGINE={$engine} DEFAULT CHARSET={$charset}";
     }
 
@@ -976,7 +1535,10 @@ define(\'SITE_URL\', \'\');
 define(\'CORE_PATH\', APP_PATH . \'/Core\');
 
 // 当前版本号（语义化版本：主版本.次版本.修订号）
-define(\'QBCMS_VERSION\', \'1.2.0\');
+define(\'QBCMS_VERSION\', \'1.9.0\');
+
+// 升级统计开关（官方后台专用：启用后 check/install 自动采集日志到 update_log/install_stats 表）
+define(\'UPDATE_STATS_ENABLED\', true);
 
 // ===== URL 伪静态配置 =====
 // 开启后，url() 等函数生成伪静态格式（需在 IIS/Apache/Nginx 配置对应 Rewrite 规则）
@@ -988,11 +1550,45 @@ define(\'URL_REWRITE\', true);
 
 // ===== 处理安装提交 =====
 if ($action === 'install') {
-    // H1 修复：安装锁复查，防止已上线站点被重新初始化
+// H1 修复：安装锁复查，防止已上线站点被重新初始化
     if (file_exists(ROOT_PATH . '/install/.installed') || file_exists(ROOT_PATH . '/install/install.lock')) {
         http_response_code(403);
         exit('系统已安装，如需重装请先删除 install/.installed');
     }
+
+    // ===== 防重复提交：安装进行中锁（原子创建）=====
+    // 安装（建表 + 写入初始数据）耗时较长，用户误以为没点到而重复点击、或刷新重提时，
+    // 会并发执行两条安装请求：重复建表、重复写入初始数据（1062 唯一键冲突），甚至留下半成品数据库。
+    // 这里用 O_CREAT|O_EXCL 原子创建的 .installing 锁保证同一时刻只有一个安装请求在跑。
+    $installingLockFile = ROOT_PATH . '/install/.installing';
+    $installingLockStale = 600; // 10 分钟未结束视为残留锁（安装中断）
+    if (file_exists($installingLockFile)) {
+        $lockAge = time() - (int)@filemtime($installingLockFile);
+        if ($lockAge <= $installingLockStale) {
+            http_response_code(409);
+            renderInstallingPage($installingLockStale - $lockAge);
+            exit;
+        }
+        @unlink($installingLockFile); // 残留锁：允许重新开始安装
+    }
+    $installingLockFp = @fopen($installingLockFile, 'x');
+    if ($installingLockFp === false) {
+        // 与另一条安装请求竞争失败：对方正在安装，本条不再继续
+        http_response_code(409);
+        renderInstallingPage($installingLockStale);
+        exit;
+    }
+    @fwrite($installingLockFp, json_encode([
+        'time' => time(),
+        'ip'   => isset($_SERVER['REMOTE_ADDR']) ? $_SERVER['REMOTE_ADDR'] : '',
+    ]));
+    @fclose($installingLockFp);
+    // 请求结束（成功、失败回跳或致命错误）即释放；安装完成的最终标识是 .installed
+    register_shutdown_function(function () use ($installingLockFile) {
+        if (file_exists($installingLockFile)) {
+            @unlink($installingLockFile);
+        }
+    });
     $dbType = $_POST['db_type'];
     $dbHost = $_POST['db_host'] ?? '127.0.0.1';
     $dbPort = $_POST['db_port'] ?? '3306';
@@ -1085,7 +1681,8 @@ if ($action === 'install') {
         $hasExistingData = false; // 表不存在或未初始化，视为全新安装
     }
 
-    if (!$hasExistingData) {
+if (!$hasExistingData) {
+    try {
     // 创建管理员
     $hashedPass = password_hash($adminPass, PASSWORD_DEFAULT);
     $now = time();
@@ -1120,6 +1717,7 @@ if ($action === 'install') {
         'log_retention_days' => '90', // 日志保留天数：0=永久保留
         'update_check_interval' => '86400', // 自动检查更新间隔（秒），默认 24 小时
         'update_server_url' => '', // 更新服务器地址，留空使用官方地址
+        'sqlite_wal' => '1', // SQLite 并发模式（WAL）：默认开启，减少并发写入 database is locked
         // 上传文件类型：默认开启 image + doc + video（安全与常见需求）
         'upload_allowed_types' => json_encode(array(
             'image'   => array('jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp'),
@@ -1142,8 +1740,8 @@ if ($action === 'install') {
 
     // 写入默认会员角色
     $stmt = $pdo->prepare("INSERT INTO {$dbPrefix}member_roles (name, description, permissions, status, create_time) VALUES (?, ?, ?, 1, ?)");
-    $stmt->execute(['普通会员', '默认角色，拥有全部前台权限', '*', $now]);
-    $stmt->execute(['受限会员', '仅可浏览，禁止投稿/评论/留言', '[]', $now]);
+    $stmt->execute(['普通会员', '默认角色，除投稿外的全部前台功能', json_encode(['dashboard', 'profile', 'comment', 'guestbook', 'favorite']), $now]);
+    $stmt->execute(['高级会员', '拥有全部前台功能权限（含投稿）', '*', $now]);
 
     // 写入默认日志配置（全部模块默认开启记录）
     $logModules = ['category', 'article', 'comment', 'guestbook', 'topic', 'member', 'member_role', 'setting', 'admin', 'role', 'recycle', 'login', 'page', 'tag', 'update'];
@@ -1165,11 +1763,25 @@ if ($action === 'install') {
             1],
         ['new_comment', '新评论通知管理员', '{site_name} 收到新的评论',
             '<div style="max-width:600px;margin:0 auto;font-family:Arial,微软雅黑,sans-serif;color:#333;line-height:1.7"><h2 style="color:#1a73e8">收到新的评论</h2><p>您好，管理员：文章《<b>{article_title}</b>》收到一条新的评论：</p><table style="border-collapse:collapse;width:100%;font-size:14px"><tr><td style="padding:6px 10px;background:#f5f5f5;width:90px">评论人</td><td style="padding:6px 10px">{author}</td></tr><tr><td style="padding:6px 10px;background:#f5f5f5">时间</td><td style="padding:6px 10px">{time}</td></tr><tr><td style="padding:6px 10px;background:#f5f5f5">内容</td><td style="padding:6px 10px">{content}</td></tr></table><p><a href="{manage_url}" style="color:#1a73e8">前往后台查看处理 &raquo;</a></p><hr style="border:none;border-top:1px solid #eee"><p style="color:#999;font-size:12px">此邮件由 {site_name} 系统自动发送。</p></div>',
+        1],
+        ['biz_created', '业务受理通知（会员）', '【{site_name}】已受理：{biz_title}',
+            '<div style="max-width:600px;margin:0 auto;font-family:Arial,微软雅黑,sans-serif;color:#333;line-height:1.7"><h2 style="color:#1a73e8">业务已受理</h2><p>您好：您提交的「<b>{biz_name}</b>」已受理。</p><table style="border-collapse:collapse;width:100%;font-size:14px"><tr><td style="padding:6px 10px;background:#f5f5f5;width:90px">标题</td><td style="padding:6px 10px">{biz_title}</td></tr><tr><td style="padding:6px 10px;background:#f5f5f5">当前状态</td><td style="padding:6px 10px">{status}</td></tr></table><p>我们会尽快处理，处理结果会再次通知您；也可登录会员中心查看进度。</p><hr style="border:none;border-top:1px solid #eee"><p style="color:#999;font-size:12px">此邮件由 {site_name} 系统自动发送。</p></div>',
+            1],
+        ['biz_status', '业务状态变更通知（会员）', '【{site_name}】{biz_title} 状态更新：{status}',
+            '<div style="max-width:600px;margin:0 auto;font-family:Arial,微软雅黑,sans-serif;color:#333;line-height:1.7"><h2 style="color:#1a73e8">业务状态已更新</h2><p>您好：您提交的「<b>{biz_name}</b>」状态已更新为：<b>{status}</b>。</p><table style="border-collapse:collapse;width:100%;font-size:14px"><tr><td style="padding:6px 10px;background:#f5f5f5;width:90px">标题</td><td style="padding:6px 10px">{biz_title}</td></tr><tr><td style="padding:6px 10px;background:#f5f5f5">处理意见</td><td style="padding:6px 10px">{admin_note}</td></tr></table><p>可登录会员中心查看详情。</p><hr style="border:none;border-top:1px solid #eee"><p style="color:#999;font-size:12px">此邮件由 {site_name} 系统自动发送。</p></div>',
             1],
     ];
     $tplStmt = $pdo->prepare("INSERT INTO {$dbPrefix}email_templates (code, name, subject, body, is_html) VALUES (?, ?, ?, ?, ?)");
     foreach ($emailTpls as $tpl) {
         $tplStmt->execute($tpl);
+    }
+    } catch (PDOException $e) {
+        // 初始数据写入失败（如并发重复安装导致唯一键冲突）：明确提示并回跳，不留半成品
+        $_SESSION['install_errors'] = [
+            '写入初始数据失败：' . $e->getMessage(),
+            '若为重复安装所致，请先清空数据库（或删除 data/ 下的数据库文件）后重新提交。',
+        ];
+        redirect('index.php?step=2');
     }
     } // end if (!$hasExistingData) 初始数据段（管理员/设置/角色/日志配置/邮件模板）
 
@@ -1199,22 +1811,56 @@ if ($action === 'install') {
         }
     }
 
-    // 创建安装锁文件（.installed 在 Linux 下默认隐藏；同时清理旧版本遗留的 install.lock）
-    @unlink(ROOT_PATH . '/install/install.lock');
-    file_put_contents(ROOT_PATH . '/install/.installed', date('Y-m-d H:i:s'));
-
-    // N1 修复：安装完成后自动生成目录防护文件（IIS + Apache 双兼容）
+// N1 修复：安装完成后自动生成目录防护文件（IIS + Apache 双兼容）
     $protectFiles = [
         ROOT_PATH . '/data/.htaccess' => "# 禁止直接 HTTP 访问 data/ 目录下任何文件\n<IfModule mod_authz_core.c>\n    Require all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\n    Order deny,allow\n    Deny from all\n</IfModule>\n",
-        ROOT_PATH . '/data/web.config' => "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<configuration>\n  <system.webServer>\n    <security>\n      <requestFiltering>\n        <fileExtensions allowUnlisted=\"true\">\n          <add fileExtension=\".db\" allowed=\"false\" />\n          <add fileExtension=\".sql\" allowed=\"false\" />\n          <add fileExtension=\".zip\" allowed=\"false\" />\n          <add fileExtension=\".db-journal\" allowed=\"false\" />\n          <add fileExtension=\".sqlite\" allowed=\"false\" />\n          <add fileExtension=\".sqlite3\" allowed=\"false\" />\n        </fileExtensions>\n        <hiddenSegments>\n          <add segment=\"logs\" />\n          <add segment=\"backup\" />\n        </hiddenSegments>\n      </requestFiltering>\n    </security>\n  </system.webServer>\n</configuration>\n",
+        ROOT_PATH . '/data/web.config' => "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<configuration>\n  <system.webServer>\n    <security>\n      <requestFiltering>\n        <!-- data/ 目录保护。注意: 站点根 web.config 已声明 .db/.sql/.sqlite/.log/.lock/.bak 等扩展名,\n             子目录重复 <add> 同名扩展名会触发 500.19(重复集合项), 因此这里只补充根级未声明的独有项。 -->\n        <fileExtensions allowUnlisted=\"true\">\n          <add fileExtension=\".zip\" allowed=\"false\" />\n          <add fileExtension=\".db-journal\" allowed=\"false\" />\n          <add fileExtension=\".sqlite3\" allowed=\"false\" />\n        </fileExtensions>\n        <hiddenSegments>\n          <add segment=\"logs\" />\n          <add segment=\"backup\" />\n        </hiddenSegments>\n      </requestFiltering>\n    </security>\n  </system.webServer>\n</configuration>",
         ROOT_PATH . '/uploads/.htaccess' => "# 禁止在 uploads 目录执行 PHP 等脚本\n<IfModule mod_php.c>\n    php_flag engine off\n</IfModule>\n<FilesMatch \"\\.(php|php[3457]|phtml|phar|pht|pl|py|jsp|sh|bat|cmd|cgi|asp|aspx)$\">\n    <IfModule mod_authz_core.c>\n        Require all denied\n    </IfModule>\n    <IfModule !mod_authz_core.c>\n        Order deny,allow\n        Deny from all\n    </IfModule>\n</FilesMatch>\n",
-        ROOT_PATH . '/uploads/web.config' => "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- uploads 安全加固：Rewrite 拦截脚本请求，静态资源正常访问 -->\n<configuration>\n  <system.webServer>\n    <!-- 1. 禁止目录浏览，防止 ?dir=2026 式遍历 -->\n    <directoryBrowse enabled=\"false\" />\n\n    <!-- 2. URL Rewrite 拦截上传目录内的脚本请求 -->\n    <rewrite>\n      <rules>\n        <rule name=\"BlockScriptsInUploads\" stopProcessing=\"true\">\n          <match url=\".*\" />\n          <conditions>\n            <add input=\"{REQUEST_FILENAME}\" pattern=\"\\.(php|php[3457]|phtml|phar|pht|asp|aspx|jsp|sh|bat|cmd|pl|py|cgi)\$\" />\n          </conditions>\n          <action type=\"CustomResponse\" statusCode=\"404\" statusReason=\"Not Found\" statusDescription=\"Not Found\" />\n        </rule>\n      </rules>\n    </rewrite>\n\n    <!-- 3. 安全响应头（与根目录保持一致） -->\n    <httpProtocol>\n      <customHeaders>\n        <add name=\"X-Content-Type-Options\" value=\"nosniff\" />\n      </customHeaders>\n    </httpProtocol>\n  </system.webServer>\n</configuration>\n",
+        ROOT_PATH . '/uploads/web.config' => "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+<!-- uploads 安全加固：Rewrite 拦截脚本请求，静态资源正常访问 -->
+<configuration>
+  <system.webServer>
+    <!-- 1. 禁止目录浏览，防止 ?dir=2026 式遍历 -->
+    <directoryBrowse enabled=\"false\" />
+
+    <!-- 2. URL Rewrite 拦截上传目录内的脚本请求 -->
+    <rewrite>
+      <rules>
+        <rule name=\"BlockScriptsInUploads\" stopProcessing=\"true\">
+          <match url=\".*\" />
+          <conditions>
+            <add input=\"{REQUEST_FILENAME}\" pattern=\"\\.(php|php[3457]|phtml|phar|pht|asp|aspx|jsp|sh|bat|cmd|pl|py|cgi)$\" />
+          </conditions>
+          <action type=\"CustomResponse\" statusCode=\"404\" statusReason=\"Not Found\" statusDescription=\"Not Found\" />
+        </rule>
+      </rules>
+    </rewrite>
+
+    <!-- 3. 安全响应头（与根目录保持一致） -->
+    <httpProtocol>
+      <customHeaders>
+        <add name=\"X-Content-Type-Options\" value=\"nosniff\" />
+      </customHeaders>
+    </httpProtocol>
+  </system.webServer>
+</configuration>",
 
     ];
-    foreach ($protectFiles as $path => $content) {
+foreach ($protectFiles as $path => $content) {
         if (!file_exists($path)) {
             file_put_contents($path, $content);
         }
+    }
+
+    // 创建安装锁文件（.installed 在 Linux 下默认隐藏；同时清理旧版本遗留的 install.lock）
+    // 置于目录防护文件之后，并采用「临时文件 + rename」原子写：若防护文件写入中途发生致命错误，
+    // 不会留下「已标记已安装、却缺少防护文件」的半成品状态（下次访问仍可重新进入安装流程）
+    @unlink(ROOT_PATH . '/install/install.lock');
+    $installedFile = ROOT_PATH . '/install/.installed';
+    $installedTmp  = $installedFile . '.tmp';
+    if (@file_put_contents($installedTmp, date('Y-m-d H:i:s')) === false || !@rename($installedTmp, $installedFile)) {
+        @unlink($installedTmp);
+        file_put_contents($installedFile, date('Y-m-d H:i:s'));
     }
 
     // 安装成功，进入完成页（携带 done=1 绕过安装锁检测）
@@ -1342,12 +1988,12 @@ if ($noticeMsg):
 <li>本安装向导共 4 步：安装须知 → 环境检测 → 配置安装 → 完成</li>
 <li>若检测到已存在 <code>.installed</code> 锁文件，安装向导将自动阻止重复安装</li>
 <li>安装成功后会自动生成 <code>config.php</code>（含数据库密码等敏感信息），请确保该文件不被外部访问</li>
-<li>同时自动生成 <code>data/.htaccess</code>、<code>data/web.config</code>、<code>uploads/.htaccess</code>、<code>uploads/web.config</code> 四个防护文件，阻止数据库文件和上传脚本被直接访问</li>
+<li>同时自动生成 <code>data/.htaccess</code>、<code>uploads/.htaccess</code>、<code>data/web.config</code> 等防护文件，阻止数据库文件和上传脚本被直接访问</li>
 </ul>
 
 <h3>5. 安全与风险提示（含免责声明）</h3>
 <ul>
-<li>安装完成后，为了安全，系统将<strong>删除 <code>install</code> 文件夹</strong>。如自动清理失败，请手动删除该目录，防止他人重新进入安装向导</li>
+<li>安装完成后，为了安全，系统已<strong>删除 <code>install</code> 文件夹</strong>。如自动清理失败，请手动删除该目录，防止他人重新进入安装向导</li>
 <li><code>config.php</code> 包含数据库连接密码，请勿将其提交到公开代码仓库或暴露给第三方</li>
 <li>建议定期修改管理员密码，后台登录已默认开启验证码防护</li>
 <li>在线升级功能需配置可信的更新服务器地址，升级前系统会自动备份数据库与文件</li>
@@ -1490,9 +2136,19 @@ if ($noticeMsg):
 <div style="text-align: right;">
 <a class="btn" href="index.php?step=1" style="background: #e0e0e0; color: #666; text-decoration: none;">← 上一步</a>
 &nbsp;
-<button type="submit" class="btn">开始安装</button>
+<button type="submit" class="btn" id="btn-install">开始安装</button>
 </div>
 </form>
+
+<!-- 安装进行中遮罩：提交后立即覆盖全屏，阻断重复点击与刷新重提 -->
+<div id="installing-overlay" style="display:none;position:fixed;left:0;top:0;right:0;bottom:0;z-index:9999;background:rgba(255,255,255,0.85);text-align:center;">
+<div style="position:relative;top:40%;">
+<div style="display:inline-block;width:34px;height:34px;border:3px solid #d0d7de;border-top-color:#1a73e8;border-radius:50%;animation:qbcms-spin 0.9s linear infinite;"></div>
+<div style="margin-top:14px;font-size:15px;color:#333;">正在安装，请稍候…</div>
+<div style="margin-top:6px;font-size:12px;color:#888;">安装期间请勿关闭页面或重复提交</div>
+</div>
+</div>
+<style>@keyframes qbcms-spin{to{transform:rotate(360deg)}}</style>
 
 <script>
 // 数据库类型切换
@@ -1504,6 +2160,28 @@ document.querySelectorAll('input[name="db_type"]').forEach(function(radio) {
         if (sqliteConfig) sqliteConfig.style.display = this.value === 'sqlite' ? '' : 'none';
     });
 });
+
+// 防重复提交：提交后按钮置灰改文案 + 显示遮罩（服务端另有 .installing 原子锁兜底）
+(function () {
+    var form = document.querySelector('form[action^="index.php?step=2"]');
+    if (!form) return;
+    var submitted = false;
+    form.addEventListener('submit', function (e) {
+        if (submitted) { e.preventDefault(); return; }
+        // 让浏览器原生校验先跑：不通过则不阻断提交，也不置灰
+        if (typeof form.checkValidity === 'function' && !form.checkValidity()) return;
+        submitted = true;
+        var btn = document.getElementById('btn-install');
+        if (btn) {
+            btn.disabled = true;
+            btn.style.opacity = '0.6';
+            btn.style.cursor = 'not-allowed';
+            btn.textContent = '正在安装，请稍候…';
+        }
+        var overlay = document.getElementById('installing-overlay');
+        if (overlay) overlay.style.display = 'block';
+    });
+})();
 </script>
 
 <?php elseif ($step === 3): ?>
@@ -1556,7 +2234,7 @@ register_shutdown_function(function () {
 <strong>✓ 安装已完成</strong>
 <p>为了安全，系统已删除 install 文件夹。</p>
 <p>如因服务器权限限制未能完全删除，请通过 FTP 或主机面板手动移除 install 目录，以免他人重新进入安装向导。</p>
-<p>如需重新安装，请将 install 目录恢复至服务器，并删除 <code>install/.installed</code>锁定文件后刷新本页。</p>
+<p>如需重新安装，请将 install 目录恢复至服务器，并删除 <code>install/.installed</code> 锁定文件后刷新本页。</p>
 </div>
 
 <?php

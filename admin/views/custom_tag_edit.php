@@ -79,13 +79,14 @@ $currentSource = $tag['data_source'] ?? 'article';
                     <?php
                     $fieldLabel = $fieldName;
                     $descMap = [
-                        'cid' => '栏目ID（0=全部，auto=当前栏目）', 'tid' => '专题ID（0=全部，auto=当前专题）',
+                        'cid' => '栏目ID（0=全部，auto=当前栏目；支持 1,2,3 多栏目）', 'tid' => '专题ID（0=全部，auto=当前专题）',
                         'num' => '输出条数（与下方数量二选一）', 'type' => '文章类型（0=全部）',
                         'pid' => '父栏目ID（0=顶级，auto=当前栏目）', 'gid' => '链接分组ID（0=全部）',
                         'name' => '轮播名称（后台定义的名称）', 'id' => '轮播ID（与名称二选一）',
                         'by' => '排序字段（建议使用下方排序设置）', 'order' => '排序方向（建议使用下方排序设置）',
                     ];
-                    $fieldLabel = $descMap[$fieldName] ?? $fieldName;
+                    // 数据源级 desc 优先，便于同一字段名在不同数据源下给出正确语义（如 name）
+                    $fieldLabel = $def['descs'][$fieldName] ?? $descMap[$fieldName] ?? $fieldName;
                     ?>
                     <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;max-width:560px;">
                         <span style="width:60px;font-size:13px;color:#333;flex-shrink:0;"><code><?php echo e($fieldName); ?></code></span>
@@ -268,32 +269,39 @@ $currentSource = $tag['data_source'] ?? 'article';
         var form = document.getElementById('customTagForm');
         var fd = new FormData(form);
         var ds = dataSource.value;
-        // 组装 {qbcms:custom} 临时代码：以 name 为主体，条件字段映射为内置属性
-        var attrs = 'name="preview_tmp_' + Date.now() + '"';
-        (ds === 'article' || ds === 'category' || ds === 'link' || ds === 'slider' || ds === 'topic');
+        // 组装预览代码：条件字段映射为内置标签属性
+        // 注意：content（自定义内容）数据源的 name 是模型标识（如 product、job），
+        // 不能被临时的 preview_tmp_* 标签名占用，否则会生成重复 name 属性。
+        var tagMap = {
+            article: 'arclist',
+            category: 'catlist',
+            link: 'linklist',
+            slider: 'slider',
+            topic: 'topiclist',
+            content: 'contentlist'
+        };
+        var tagName = tagMap[ds] || 'arclist';
         var condMap = {
             article: ['cid', 'tid', 'num', 'type', 'by', 'order'],
             category: ['pid', 'num'],
             link: ['gid', 'num'],
             slider: ['name', 'id'],
-            topic: ['num', 'by', 'order']
+            topic: ['num', 'by', 'order'],
+            content: ['name', 'num']
         };
+        var attrs = (ds === 'content') ? '' : ('name="preview_tmp_' + Date.now() + '"');
         (condMap[ds] || []).forEach(function(f) {
             var v = (fd.get('conditions[' + f + ']') || '').trim();
-            if (v !== '') attrs += ' ' + f + '="' + v + '"';
+            if (v !== '') attrs += (attrs === '' ? '' : ' ') + f + '="' + v + '"';
         });
         var by = (fd.get('order_by') || '').trim();
         var dir = (fd.get('order_dir') || 'desc').trim();
-        if (by !== '') { attrs += ' by="' + by + '"'; attrs += ' order="' + dir + '"'; }
-        if (fd.get('limit_num')) { attrs += ' num="' + (fd.get('limit_num') || 10) + '"'; }
+        if (by !== '') { attrs += (attrs === '' ? '' : ' ') + 'by="' + by + '" order="' + dir + '"'; }
+        if (fd.get('limit_num')) { attrs += (attrs === '' ? '' : ' ') + 'num="' + (fd.get('limit_num') || 10) + '"'; }
 
         var tpl = (fd.get('tpl_content') || '').trim() ||
                   '    <li><a href="[field:url]">[field:title]</a> <span>[field:time]</span></li>\n';
-        var code = '{qbcms:arclist ' + attrs + '}\n' + tpl + '{/qbcms:arclist}';
-        // 数据源为专题时使用 topiclist 标签
-        if (ds === 'topic') {
-            code = '{qbcms:topiclist ' + attrs + '}\n' + tpl + '{/qbcms:topiclist}';
-        }
+        var code = '{qbcms:' + tagName + (attrs === '' ? '' : ' ' + attrs) + '}\n' + tpl + '{/qbcms:' + tagName + '}';
 
         // 用生成器预览 API
         fetch('<?php echo admin_url('TagGenerator', 'apiPreview'); ?>', {

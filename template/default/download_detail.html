@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{var:title} - {qbcms:site_name}</title>
+<meta name="keywords" content="{qbcms:site_keywords}">
+<meta name="description" content="{qbcms:site_description}">
+<meta property="og:type" content="article">
+<meta property="og:title" content="{var:title}">
+<meta property="og:description" content="{qbcms:site_description}">
+<link rel="canonical" href="{qbcms:page_url}">
+{raw:breadcrumb_schema}
+<link rel="stylesheet" href="/template/default/css/style.css">
+<link rel="stylesheet" href="/template/default/css/demo.css">
+<link rel="stylesheet" href="/static/detail/detail.css">
+<link rel="stylesheet" href="/static/detail/model-detail.css">
+<style>
+/* ===== 下载详情页 ===== */
+.dl-detail-wrap { padding-bottom: 20px; }
+
+/* 顶部信息卡 */
+.dl-detail-card {
+    display: flex;
+    gap: 24px;
+    align-items: flex-start;
+    background: #fff;
+    border: 1px solid #eceef2;
+    border-radius: 12px;
+    padding: 22px;
+    margin-bottom: 22px;
+}
+.dl-detail-cover {
+    flex: 0 0 268px;
+    width: 268px;
+    min-height: 168px;
+    border-radius: 10px;
+    overflow: hidden;
+    background: #f5f7fa;
+    position: relative;
+}
+/* 封面为 16:9 横幅图，按原比例完整显示，不裁切图上文字 */
+.dl-detail-cover img { width: 100%; height: auto; display: block; }
+.dl-detail-cover .no-thumb {
+    display: flex; align-items: center; justify-content: center;
+    width: 100%; height: 100%; color: #c2c9d6; font-size: 44px;
+}
+.dl-detail-cover .dl-type {
+    position: absolute; top: 10px; left: 10px;
+    padding: 3px 10px; font-size: 12px; color: #fff;
+    background: rgba(0,0,0,.55); border-radius: 4px;
+}
+.dl-detail-main { flex: 1; min-width: 0; }
+.dl-detail-title {
+    margin: 0 0 10px;
+    font-size: 24px;
+    line-height: 1.4;
+    font-weight: 600;
+    color: #1f2329;
+}
+.dl-detail-tags { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.dl-detail-tags .dt {
+    padding: 3px 11px; font-size: 12px; border-radius: 20px;
+    background: #f0f4ff; color: #4A6CF7;
+}
+.dl-detail-tags .dt-muted { background: #f5f6f8; color: #6b7280; }
+.dl-detail-tags .dt-accent { background: #fff2e8; color: #d96b16; }
+.dl-detail-summary {
+    font-size: 14px; color: #6b7280; line-height: 1.8; margin: 0 0 16px;
+}
+.dl-detail-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.dl-big-btn {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 11px 26px; border-radius: 8px;
+    font-size: 15px; font-weight: 600; text-decoration: none;
+    color: #fff; background: #4A6CF7;
+    transition: background .18s, box-shadow .18s;
+}
+.dl-big-btn:hover { background: #3b5de7; box-shadow: 0 8px 20px rgba(74,108,247,.25); color: #fff; }
+.dl-big-btn.btn-disabled { background: #d7dae2; pointer-events: none; box-shadow: none; }
+.dl-detail-count { font-size: 13px; color: #99a0ac; }
+
+/* 参数表 */
+.dl-spec-table {
+    background: #fff; border: 1px solid #eceef2; border-radius: 12px;
+    overflow: hidden; margin-bottom: 22px;
+}
+.dl-spec-row { display: flex; border-bottom: 1px solid #f2f4f8; font-size: 14px; }
+.dl-spec-row:last-child { border-bottom: none; }
+.dl-spec-label {
+    flex: 0 0 130px; padding: 12px 16px;
+    background: #fafbfd; color: #6b7280; font-weight: 500;
+}
+.dl-spec-value { flex: 1; padding: 12px 16px; color: #1f2329; word-break: break-all; }
+.dl-spec-value a { color: #4A6CF7; }
+
+/* 正文 */
+.dl-detail-body {
+    background: #fff; border: 1px solid #eceef2; border-radius: 12px;
+    padding: 24px 26px; margin-bottom: 22px;
+    font-size: 15px; line-height: 1.9; color: #333a45;
+}
+.dl-detail-body img { max-width: 100%; border-radius: 8px; margin: 12px 0; }
+.dl-detail-body h2, .dl-detail-body h3 { color: #1f2329; margin: 20px 0 10px; }
+
+/* 界面图集 */
+.dl-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; }
+.dl-gallery img {
+    width: 100%; height: 140px; object-fit: cover;
+    border-radius: 8px; border: 1px solid #eceef3;
+}
+
+@media (max-width: 900px) {
+    .dl-detail-card { flex-direction: column; }
+    .dl-detail-cover { flex: none; width: 100%; height: 190px; }
+}
+</style>
+</head>
+<body>
+
+{include:header.html}
+
+<!-- ===== 面包屑导航 ===== -->
+<div class="breadcrumb-wrap">
+    <div class="container">
+        <div class="breadcrumb">
+            {raw:breadcrumb}
+        </div>
+    </div>
+</div>
+
+<!-- ===== 下载详情页 ===== -->
+<div class="main">
+    <div class="container">
+        <div class="content dl-detail-wrap">
+
+                <!-- 顶部信息卡 -->
+                <div class="dl-detail-card">
+                    <div class="dl-detail-cover" id="dlCover">
+                        <img src="{var:item.thumb}" alt="{var:title}" onerror="this.style.display='none'">
+                        <span class="dl-type" id="dlType">{var:item.file_type}</span>
+                    </div>
+                    <div class="dl-detail-main">
+                        <h1 class="dl-detail-title">{var:title}</h1>
+                        <div class="dl-detail-tags">
+                            <span class="dt" id="dlVersion">{var:item.version}</span>
+                            <span class="dt dt-muted" id="dlSize">{var:item.file_size}</span>
+                            <span class="dt dt-muted" id="dlPlatform">{var:item.platform}</span>
+                            <span class="dt dt-accent" id="dlUpdateDate">{var:item.update_date}</span>
+                        </div>
+                        <p class="dl-detail-summary">{var:item.summary}</p>
+                        <div class="dl-detail-actions">
+                            <a class="dl-big-btn" id="dlBtn" href="{var:item.file_url}">
+                                <span>&#11015;</span> 立即下载
+                            </a>
+                            <span class="dl-detail-count" id="dlCount">下载 {var:item.download_count} 次</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 参数表 -->
+                <div class="dl-spec-table">
+                    <div class="dl-spec-row"><span class="dl-spec-label">软件名称</span><span class="dl-spec-value">{var:title}</span></div>
+                    <div class="dl-spec-row"><span class="dl-spec-label">版本号</span><span class="dl-spec-value">{var:item.version}</span></div>
+                    <div class="dl-spec-row"><span class="dl-spec-label">文件类型</span><span class="dl-spec-value">{var:item.file_type}</span></div>
+                    <div class="dl-spec-row"><span class="dl-spec-label">文件大小</span><span class="dl-spec-value">{var:item.file_size}</span></div>
+                    <div class="dl-spec-row"><span class="dl-spec-label">适用平台</span><span class="dl-spec-value">{var:item.platform}</span></div>
+                    <div class="dl-spec-row"><span class="dl-spec-label">更新日期</span><span class="dl-spec-value">{var:item.update_date}</span></div>
+                    <div class="dl-spec-row"><span class="dl-spec-label">下载地址</span><span class="dl-spec-value"><a href="{var:item.file_url}">{var:item.file_url}</a></span></div>
+                </div>
+
+                <!-- 正文说明（富文本字段，用 raw 输出原始 HTML） -->
+                <div class="dl-detail-body" id="dlBody">{raw:item.content}</div>
+
+                <!-- 界面图集（gallery 为逗号分隔地址，由脚本拆分渲染） -->
+                <div class="dl-detail-gallery" id="dlGalleryBox" data-gallery="{raw:item.gallery}" hidden>
+                    <h3 class="demo-gallery-title">界面预览</h3>
+                    <div class="dl-gallery" id="dlGallery"></div>
+                </div>
+
+                <!-- 上一篇 / 下一篇 -->
+                <div class="article-page">
+                    <div class="prev">
+                        <span>上一篇：</span>
+                        {if $prev_url}<a href="{var:prev_url}">{var:prev_title}</a>{else}<span>没有了</span>{/if}
+                    </div>
+                    <div class="next">
+                        <span>下一篇：</span>
+                        {if $next_url}<a href="{var:next_url}">{var:next_title}</a>{else}<span>没有了</span>{/if}
+                    </div>
+                </div>
+
+                <!-- 评论区 -->
+                {if $comment_enabled}
+                <div class="comment-section">
+                    <div class="section-header">
+                        <h2>评论</h2>
+                    </div>
+                    <div id="commentList"></div>
+                    {if $comment_can_post}
+                    <form id="commentForm" class="comment-form" method="post" action="/index.php?c=Article&a=comment">
+                        <input type="hidden" name="id" value="{var:id}">
+                        <input type="hidden" name="target" value="model">
+                        <input type="hidden" name="name" value="{var:model.name}">
+                        <div class="comment-field">
+                            <input type="text" name="author" class="input-text" placeholder="昵称" maxlength="30" required value="{var:comment_author}"{if $comment_author_readonly} readonly{/if}>
+                        </div>
+                        <div class="comment-field">
+                            <input type="email" name="email" class="input-text" placeholder="邮箱（不公开）" maxlength="60" value="{var:comment_email}"{if $comment_email_readonly} readonly{/if}>
+                        </div>
+                        <div class="comment-field">
+                            <textarea name="content" class="input-textarea" placeholder="说点什么……" required></textarea>
+                        </div>
+                        {if $captcha_comment}
+                        <div class="comment-field comment-captcha">
+                            <input type="text" name="captcha" class="input-text" placeholder="验证码" maxlength="4">
+                            <img src="/captcha.php?name=comment" alt="验证码" id="commentCaptcha" onclick="refreshCaptcha()">
+                        </div>
+                        {/if}
+                        <button type="submit" class="btn-submit">发表评论</button>
+                    </form>
+                    {else}
+                    <div class="comment-login-tip">本条内容仅登录会员可评论，请先 <a href="/member/login">登录</a></div>
+                    {/if}
+                </div>
+                {/if}
+
+        </div>
+    </div>
+</div>
+
+{include:footer.html}
+
+<script src="/static/detail/detail.js"></script>
+
+<script>
+// ===== 下载详情页（增强层） =====
+// 数据已由服务端直出到 HTML，本脚本只做兜底与增强：
+//   缺图占位 / 文件类型角标着色 / 空值隐藏 / 无下载地址时禁用按钮 / 图集拆分
+(function () {
+    function txt(el) { return el ? (el.textContent || '').trim() : ''; }
+
+    // 封面图：缺图时补占位
+    var cover = document.getElementById('dlCover');
+    if (cover && !cover.querySelector('img')) {
+        var ph = document.createElement('div');
+        ph.className = 'no-thumb';
+        ph.innerHTML = '&#128230;';
+        cover.appendChild(ph);
+    }
+
+    // 文件类型角标：加 class 便于着色，空值则隐藏
+    var typeEl = document.getElementById('dlType');
+    if (typeEl) {
+        var ft = txt(typeEl).toUpperCase();
+        if (ft) { typeEl.className = 'dl-type type-' + ft.toLowerCase(); }
+        else { typeEl.style.display = 'none'; }
+    }
+
+    // 标签：去掉空值项，避免出现空的彩色块
+    ['dlVersion', 'dlSize', 'dlPlatform', 'dlUpdateDate'].forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el && !txt(el)) { el.style.display = 'none'; }
+    });
+
+    // 参数表：值为空时显示占位符
+    var rows = document.querySelectorAll('.dl-spec-row');
+    for (var i = 0; i < rows.length; i++) {
+        var val = rows[i].querySelector('.dl-spec-value');
+        if (val && !txt(val)) { val.textContent = '—'; }
+    }
+
+    // 下载按钮：无地址则禁用
+    var btn = document.getElementById('dlBtn');
+    if (btn) {
+        var u = (btn.getAttribute('href') || '').trim();
+        if (!u || u === '#') {
+            btn.classList.add('btn-disabled');
+            btn.textContent = '暂未提供下载';
+            btn.removeAttribute('href');
+        }
+    }
+
+    // 界面图集：gallery 为逗号分隔地址
+    var gbox = document.getElementById('dlGalleryBox');
+    if (gbox) {
+        var raw = (gbox.getAttribute('data-gallery') || '').trim();
+        var urls = raw.split(',').map(function (s) { return s.trim(); })
+                        .filter(function (s) { return s && s !== 'null'; });
+        if (urls.length) {
+            var grid = document.getElementById('dlGallery');
+            urls.forEach(function (x) {
+                var im = document.createElement('img');
+                im.src = x; im.alt = ''; im.loading = 'lazy';
+                grid.appendChild(im);
+            });
+            gbox.hidden = false;
+        }
+    }
+})();
+</script>
+
+</body>
+</html>

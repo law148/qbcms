@@ -87,6 +87,7 @@ class LoginController extends Controller
         session_regenerate_id(true);
         $_SESSION['admin_id'] = $admin['id'];
         $_SESSION['admin_username'] = $admin['username'];
+        $_SESSION['admin_nickname'] = isset($admin['nickname']) ? (string)$admin['nickname'] : '';
         $_SESSION['admin_last_active'] = time();
 
         // 加载角色权限到 session
@@ -117,7 +118,8 @@ class LoginController extends Controller
         if (!empty($_SESSION['admin_id'])) {
             Log::record('login', 'logout', $_SESSION['admin_id'], $_SESSION['admin_username'] ?? '');
         }
-        session_destroy();
+        // 只清后台身份键：前后台可能共用同一会话，session_destroy() 会连带清掉会员登录态
+        admin_clear_session();
         redirect(admin_url('Login'));
     }
 }

@@ -168,6 +168,22 @@ function member_clear_session() {
     unset($_SESSION['member_permissions']);
 }
 
+/**
+ * 清除后台管理员登录态（只清 admin_* 键，不销毁整个会话）
+ *
+ * 前台会员与后台管理员可能共用同一个 PHP 会话（同一 PHPSESSID、同一会话目录、同一文件），
+ * 直接 session_destroy() 会把会员的 member_* 一并删除，表现为「后台退出登录或空闲超时后，
+ * 前台会员同时掉线」。这里只移除后台身份键，共用会话中的会员身份保持不动。
+ */
+function admin_clear_session() {
+    ensure_session();
+    foreach (array_keys($_SESSION) as $key) {
+        if (strpos((string)$key, 'admin_') === 0) {
+            unset($_SESSION[$key]);
+        }
+    }
+}
+
 // ===== 登录防爆破辅助函数 =====
 
 /**

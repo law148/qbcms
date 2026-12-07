@@ -175,7 +175,7 @@ class TemplateController extends Controller
                 if ($themeReal === false) continue;
                 $incPath = $themeReal . '/' . $incFile;
                 $incReal = realpath($incPath);
-                if ($incReal === false || strpos($incReal, $themeReal) !== 0) {
+                if ($incReal === false || !$this->isPathInside($incReal, $themeReal)) {
                     $warnings[] = '包含文件路径可能越界: ' . $incFile;
                 }
             }
@@ -381,11 +381,11 @@ class TemplateController extends Controller
         if ($path === false) {
             // 文件不存在时检查父目录是否在范围内
             $dir = realpath(dirname($themeDir . '/' . $relative));
-            if ($dir === false || strpos($dir, $themeDir) !== 0) return false;
+            if ($dir === false || !$this->isPathInside($dir, $themeDir)) return false;
             return $themeDir . '/' . $relative;
         }
 
-        if (strpos($path, $themeDir) !== 0) return false;
+        if (!$this->isPathInside($path, $themeDir)) return false;
         if (!is_file($path) && !is_writable(dirname($path))) return false;
 
         return $path;
@@ -501,11 +501,11 @@ class TemplateController extends Controller
             if ($incPath === false) {
                 // 文件不存在，检查目录是否在范围内
                 $incDir = realpath(dirname($themeDir . '/' . $incFile));
-                if ($incDir === false || strpos($incDir, $themeDir) !== 0) {
+                if ($incDir === false || !$this->isPathInside($incDir, $themeDir)) {
                     return ['valid' => false, 'message' => '包含路径越界: ' . $incFile];
                 }
             } else {
-                if (strpos($incPath, $themeDir) !== 0) {
+                if (!$this->isPathInside($incPath, $themeDir)) {
                     return ['valid' => false, 'message' => '包含路径越界: ' . $incFile];
                 }
             }
@@ -532,7 +532,7 @@ class TemplateController extends Controller
             @mkdir($themeBackupDir, 0755, true);
         }
         $themeBackupDir = realpath($themeBackupDir);
-        if ($themeBackupDir === false || strpos($themeBackupDir, $backupBase . DIRECTORY_SEPARATOR) !== 0) return;
+        if ($themeBackupDir === false || !$this->isPathInside($themeBackupDir, $backupBase)) return;
 
         $backupKey = str_replace('/', '__', $key);
         $backupName = $backupKey . '_' . date('Ymd_His') . '.bak';
@@ -593,6 +593,25 @@ class TemplateController extends Controller
     }
 
     /**
+     * 判断路径是否位于指定目录内（SEC-15）
+     *
+     * 统一分隔符后按“目录 + 分隔符”比较，避免 /theme/default2 被误判为
+     * /theme/default 的子路径；路径等于目录本身时视为在目录内。
+     *
+     * @param  string $path
+     * @param  string $dir
+     * @return bool
+     */
+    private function isPathInside($path, $dir) {
+        $path = rtrim(str_replace('\\', '/', (string)$path), '/');
+        $dir  = rtrim(str_replace('\\', '/', (string)$dir), '/');
+        if ($path === '' || $dir === '') {
+            return false;
+        }
+        return $path === $dir || strpos($path, $dir . '/') === 0;
+    }
+
+    /**
      * 解析并校验备份文件路径
      */
     private function resolveBackupPath($name, $theme) {
@@ -605,7 +624,7 @@ class TemplateController extends Controller
 
         $path = realpath($dir . '/' . $name);
         if ($path === false) return false;
-        if (strpos($path, $dir) !== 0) return false;
+        if (!$this->isPathInside($path, $dir)) return false;
         if (!is_file($path)) return false;
 
         return $path;

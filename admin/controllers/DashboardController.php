@@ -18,6 +18,16 @@ class DashboardController extends Controller
      * 控制台首页
      */
     public function index() {
+        // 主动检查更新（默认 24 小时降频；失败静默，不影响控制台渲染），
+        // 使侧边栏版本号旁能在有新版本时展示“新”标记
+        if ($this->hasPermission('update')) {
+            try {
+                (new \qbcms\Core\Updater())->check(false);
+            } catch (\Throwable $e) {
+                // 忽略：更新检测失败不阻断控制台
+            }
+        }
+
         $articleModel = $this->model('Article');
         $catModel = $this->model('Category');
 
@@ -29,6 +39,8 @@ class DashboardController extends Controller
         $pendingComment = 0;
         $pendingGuestbook = 0;
         $pendingContribution = 0;
+        $pendingBusiness = 0;
+        $myAssignedBusiness = 0;
         $todayMember = 0;
 
         if ($this->hasPermission('comment')) {
@@ -41,6 +53,13 @@ class DashboardController extends Controller
         }
         if ($this->hasPermission('contribution')) {
             $pendingContribution = $articleModel->count('member_id > 0 AND status = 0');
+        }
+        if ($this->hasPermission('business')) {
+            // 业务工作台待处理：进入受理队列但尚未接单的记录
+            $pendingBusiness = $this->model('Business')->countPending();
+            // 指派给我、尚未办结：被指派人登录后第一屏即可见
+            $meAdmin = $this->getAdmin();
+            $myAssignedBusiness = $this->model('Business')->countMineOpen((int)(isset($meAdmin['id']) ? $meAdmin['id'] : 0));
         }
         if ($this->hasPermission('member')) {
             $memberModel = $this->model('Member');
@@ -62,9 +81,12 @@ class DashboardController extends Controller
             'pendingComment'      => $pendingComment,
             'pendingGuestbook'    => $pendingGuestbook,
             'pendingContribution' => $pendingContribution,
+            'pendingBusiness'     => $pendingBusiness,
+            'myAssignedBusiness'  => $myAssignedBusiness,
             'todayMember'         => $todayMember,
             'canComment'          => $this->hasPermission('comment'),
             'canGuestbook'        => $this->hasPermission('guestbook'),
+            'canBusiness'         => $this->hasPermission('business'),
             'canContribution'     => $this->hasPermission('contribution'),
             'canMember'           => $this->hasPermission('member'),
             'updateNotice'        => $updateNotice,

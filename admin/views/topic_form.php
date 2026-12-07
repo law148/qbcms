@@ -15,7 +15,7 @@ if (!function_exists('topic_val')) {
     }
 }
 
-$kePath = 'assets/kindeditor/';
+require_once __DIR__ . '/media.php';
 $errorMsg = input('error', '', 'get');
 
 $formAction = ($action === 'edit')
@@ -100,9 +100,20 @@ $formAction = ($action === 'edit')
                     <div class="thumb-info">
                         <input type="text" name="image" id="topic-image" value="<?php echo topic_val($topic, 'image'); ?>" placeholder="图片 URL 或上传后自动填充" class="form-control">
                         <div class="thumb-actions">
-                            <button type="button" class="btn btn-primary" id="topic-thumb-upload">上传图片</button>
-                            <button type="button" class="btn btn-primary" id="topic-thumb-choose">从文件库选择</button>
-                            <button type="button" class="btn btn-primary" id="topic-thumb-clear">清空</button>
+                            <?php echo \qbcms\Core\MediaPicker::pickerMarkup('topic-image', [
+                                'browse_scope'  => 'content',
+                                'preview_id'   => 'topic-thumb-preview',
+                                'button_text'  => '上传图片',
+                                'button_class' => 'btn btn-primary',
+                                'subdir'       => 'image',
+                                'watermark'    => false,
+                                'with_browse'  => true,
+                                'browse_text'  => '从文件库选择',
+                                'browse_dir'   => 'image',
+                                'clear_text'   => '清空',
+                                'clear_class'  => 'btn btn-primary',
+                                'placeholder'  => '<div class="thumb-placeholder">暂无封面图</div>',
+                            ]); ?>
                         </div>
                     </div>
                 </div>
@@ -193,70 +204,7 @@ $formAction = ($action === 'edit')
     .thumb-preview { width: 100%; }
 }
 
-/* 修复 KindEditor 弹窗外边框 */
-.ke-dialog-content {
-    border: 1px solid #999 !important;
-    border-radius: 6px;
-    box-shadow: 0 6px 24px rgba(0,0,0,0.18) !important;
-}
-.ke-dialog-header {
-    border-radius: 6px 6px 0 0;
-    background: #f5f5f5 !important;
-    border-bottom: 1px solid #d0d0d0 !important;
-    font-weight: 600;
-}
-.ke-dialog-footer {
-    border-top: 1px solid #e0e0e0;
-    padding: 8px 12px;
-    background: #fafafa;
-    border-radius: 0 0 6px 6px;
-}
 </style>
 
-<link rel="stylesheet" href="<?php echo $kePath; ?>themes/default/default.css">
-<script src="<?php echo $kePath; ?>kindeditor-all-min.js"></script>
-<script src="<?php echo $kePath; ?>lang/zh-CN.js"></script>
-<script>
-KindEditor.ready(function(K) {
-    K('#topic-thumb-upload').click(function() {
-        var editor = K.editor({
-            uploadJson: '<?php echo $kePath; ?>php/upload_json.php?subdir=image&watermark=0',
-            fileManagerJson: '<?php echo $kePath; ?>php/file_manager_json.php',
-            allowFileManager: true
-        });
-        editor.loadPlugin('image', function() {
-            editor.plugin.imageDialog({
-                showRemote: false,
-                clickFn: function(url) {
-                    K('#topic-image').val(url);
-                    K('#topic-thumb-preview').html('<img src="' + url + '" alt="封面图" style="max-height: 140px; max-width: 100%; object-fit: cover;">');
-                    editor.hideDialog();
-                }
-            });
-        });
-    });
-
-    K('#topic-thumb-choose').click(function() {
-        var editor = K.editor({
-            fileManagerJson: '<?php echo $kePath; ?>php/file_manager_json.php',
-            allowFileManager: true
-        });
-        editor.loadPlugin('filemanager', function() {
-            editor.plugin.filemanagerDialog({
-                viewType: 'VIEW',
-                dirName: '',
-                clickFn: function(url) {
-                    K('#topic-image').val(url);
-                    K('#topic-thumb-preview').html('<img src="' + url + '" alt="封面图" style="max-height: 140px; max-width: 100%; object-fit: cover;">');
-                    editor.hideDialog();
-                }
-            });
-        });
-    });
-
-    K('#topic-thumb-clear').click(function() {
-        K('#topic-image').val('');
-        K('#topic-thumb-preview').html('<div class="thumb-placeholder">暂无封面图</div>');
-    });
-});
-</script>
+<!-- ===== 封面图上传（MediaPicker 统一入口：本地选择 + 上传 + 文件库） ===== -->
+<script><?php echo \qbcms\Core\MediaPicker::pickerJS(); ?></script>

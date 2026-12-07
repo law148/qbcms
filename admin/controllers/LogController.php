@@ -11,13 +11,13 @@ use qbcms\Core\Log;
  * - index:      日志列表（支持按模块/操作/管理员/关键词/时间范围筛选 + 分页）  [log_view]
  * - detail:     日志详情                                                         [log_view]
  * - config:     日志配置规则（查看 + 保存各模块开关、是否记录详细数据）           [log_config]
- * - delete:     标记删除单条日志（软删除，非物理删除）                     [log_delete]
- * - clear:      标记清空全部日志（软删除，非物理删除）                     [log_clear]
- * - batchDelete: 按条件批量标记删除日志（软删除）                         [log_delete]
- * - audit:      查看已标记删除的日志列表（超级管理员专属）
- * - restore:    恢复已标记删除的单条日志（超级管理员专属）
+ * - delete:     标记删除单条日志（等保合规：软删除，非物理删除）                     [log_delete]
+ * - clear:      标记清空全部日志（等保合规：软删除，非物理删除）                     [log_clear]
+ * - batchDelete: 按条件批量标记删除日志（等保合规：软删除）                         [log_delete]
+ * - audit:      等保审计：查看已标记删除的日志列表（超级管理员专属）
+ * - restore:    等保审计：恢复已标记删除的单条日志（超级管理员专属）
  *
- * 软删除机制说明：
+ * 等保 2.0 合规说明：
  * - 审计记录不可物理删除，仅做 is_deleted=1 标记
  * - 普通管理员操作"删除"后记录不可见，但数据库中保留
  * - 超级管理员可通过 audit 查看全部记录，通过 restore 恢复误删
@@ -109,10 +109,15 @@ class LogController extends Controller
 
         $result = Log::getList($filters, $page, $pageSize);
 
+        $adminDisplayMap = $this->adminDisplayMap();
+
         // 为每条记录附加中文名
         foreach ($result['list'] as &$row) {
             $row['module_label'] = self::$moduleLabels[$row['module']] ?? $row['module'];
             $row['action_label'] = self::$actionLabels[$row['action']] ?? $row['action'];
+            $row['admin_display'] = isset($adminDisplayMap[(int)$row['admin_id']])
+                ? $adminDisplayMap[(int)$row['admin_id']]
+                : (string)$row['admin_username'];
             $row['time_str'] = !empty($row['create_time'])
                 ? date('Y-m-d H:i:s', $row['create_time'])
                 : '-';
@@ -244,7 +249,7 @@ class LogController extends Controller
     }
 
     /**
-     * 标记删除单条日志（软删除，非物理删除）
+     * 标记删除单条日志（等保合规：软删除，非物理删除）
      */
     public function delete() {
         // M1 修复：删除操作强制 POST，防止 CSRF 诱导
@@ -264,14 +269,14 @@ class LogController extends Controller
         $log = Log::getById($id);
         if ($log) {
             Log::delete($id);
-            // 记录删除行为日志
+            // 等保合规：删除行为本身也必须被审计记录
             Log::record('log', 'delete', $id, $log['object_name'] ?: '日志#' . $id);
         }
         redirect(admin_url('Log') . '&deleted=1');
     }
 
     /**
-     * 标记清空全部日志（软删除，非物理删除）
+     * 标记清空全部日志（等保合规：软删除，非物理删除）
      */
     public function clear() {
 
@@ -286,13 +291,13 @@ class LogController extends Controller
         }
 
         Log::clearAll();
-        // 记录清空行为日志
+        // 等保合规：清空行为本身也必须被审计记录
         Log::record('log', 'clear', 0, '清空全部操作日志');
         redirect(admin_url('Log') . '&cleared=1');
     }
 
     /**
-     * 按条件批量标记删除日志（软删除）
+     * 按条件批量标记删除日志（等保合规：软删除）
      */
     public function batchDelete() {
         if (!$this->hasPermission('log_delete')) {
@@ -331,16 +336,34 @@ class LogController extends Controller
         }
 
         $deleted = Log::deleteByFilter($filters);
-        // 记录批量删除行为日志
+        // 等保合规：批量删除行为本身也必须被审计记录
         Log::record('log', 'delete', 0, '批量删除操作日志', ['count' => $deleted, 'filters' => $filters]);
         redirect(admin_url('Log') . '&batch_deleted=' . $deleted);
     }
 
     /**
-     * 查看已标记删除的日志列表（超级管理员专属）
+     * 管理员 ID → 展示名（昵称优先，回退用户名）
+     *
+     * 日志表写入时只落 username，展示层按 admin_id 现查昵称；
+     * 账号已被删除时回退日志中记录的历史用户名，避免列表出现空白。
+     */
+    private function adminDisplayMap() {
+        $map = [];
+        try {
+            foreach ($this->model('Admin')->getAllAdmins() as $adminRow) {
+                $map[(int)$adminRow['id']] = admin_display_name($adminRow);
+            }
+        } catch (\Throwable $e) {
+            $map = [];
+        }
+        return $map;
+    }
+
+    /**
+     * 等保审计：查看已标记删除的日志列表（超级管理员专属）
      */
     public function audit() {
-        // 仅超级管理员可访问已删除日志
+        // 仅超级管理员可访问等保审计记录
         $admin = $this->getAdmin();
         $perms = $admin['permissions'] ?? [];
         if (!$this->hasPermission('log_view') || !in_array('*', $perms)) {
@@ -384,6 +407,7 @@ class LogController extends Controller
 
         $result = Log::getAuditList($filters, $page, $pageSize);
 
+
         foreach ($result['list'] as &$row) {
             $row['module_label'] = self::$moduleLabels[$row['module']] ?? $row['module'];
             $row['action_label'] = self::$actionLabels[$row['action']] ?? $row['action'];
@@ -407,14 +431,14 @@ class LogController extends Controller
     }
 
     /**
-     * 恢复已标记删除的单条日志（超级管理员专属）
+     * 等保审计：恢复已标记删除的单条日志（超级管理员专属）
      */
 public function restore() {
         // M1 修复：恢复操作强制 POST，防止 CSRF 诱导
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             redirect(admin_url('Log', 'audit'));
         }
-        // 仅超级管理员可恢复已删除的日志记录
+        // 仅超级管理员可恢复已删除的审计记录
         $admin = $this->getAdmin();
         $perms = $admin['permissions'] ?? [];
         if (!$this->hasPermission('log_view') || !in_array('*', $perms)) {

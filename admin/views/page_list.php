@@ -61,7 +61,7 @@ $errorMsg = input('error', '', 'get');
                     <tr>
                         <td style="text-align: center;"><?php echo (int)$page['id']; ?></td>
                         <td>
-                            <a href="/page/<?php echo e($page['alias']); ?>/" target="_blank" title="前台查看" class="cat-name" style="color: #333;">
+                            <a href="/page/<?php echo e($page['alias']); ?>.html" target="_blank" title="前台查看" class="cat-name" style="color: #333;">
                                 <?php echo e($page['name']); ?>
                             </a>
                         </td>

@@ -16,10 +16,15 @@
                     <form action="{raw:form_action}" method="post" class="contribution-form">
                         <div class="form-group">
                             <label>栏目 <span class="required">*</span></label>
-                            <select name="category_id" required>
+                            <?php /* 栏目决定用哪套字段：切换栏目即带 category_id 刷新，非文章栏目会进入对应模型表单 */ ?>
+                            <select name="category_id" required
+                                    onchange="var v=this.value;location.href='{raw:create_url}'+(v?'?category_id='+encodeURIComponent(v):'');">
                                 <option value="">请选择栏目</option>
                                 {raw:category_options}
                             </select>
+                            <p class="form-hint">
+                                选择「成功案例」等非文章栏目后，页面会切换成该栏目的字段表单（与后台案例管理一致）。
+                            </p>
                         </div>
                         <div class="form-group">
                             <label>标题 <span class="required">*</span></label>
@@ -56,6 +61,7 @@
     </div>
 </div>
 
+{if $editor_enabled}
 <!-- KindEditor -->
 <script src="{raw:ke_path}kindeditor-all-min.js"></script>
 <script src="{raw:ke_path}lang/zh-CN.js"></script>
@@ -66,8 +72,9 @@ KindEditor.ready(function(K) {
     var editor = K.create('textarea[name="content"]', {
         width: '100%',
         height: '500px',
-        uploadJson: '{raw:ke_path}php/upload_json.php',
-        fileManagerJson: '{raw:ke_path}php/file_manager_json.php',
+        uploadJson: '{raw:ke_path}php/upload_json.php?scope=member',
+        imageSizeLimit: '{raw:image_size_limit}',
+        fileManagerJson: '{raw:ke_path}php/file_manager_json.php?scope=member',
         allowFileManager: true,
         filterMode: false,
         items: [
@@ -86,5 +93,6 @@ KindEditor.ready(function(K) {
     });
 });
 </script>
+{/if}
 
 {include:footer.html}

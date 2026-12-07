@@ -29,10 +29,34 @@ class Mailer
         $m->port      = (int)($settings['smtp_port'] ?? 587);
         $m->secure    = $settings['smtp_secure']    ?? 'tls';
         $m->username  = $settings['smtp_username']  ?? '';
-        $m->password  = $settings['smtp_password'] ?? '';
+        $m->password  = self::resolvePassword((string)($settings['smtp_password'] ?? ''));
         $m->fromName  = $settings['smtp_from_name'] ?? ($settings['site_name'] ?? '网站管理员');
         $m->fromEmail = $settings['smtp_from_email'] ?? ($settings['smtp_username'] ?? '');
         return $m;
+    }
+
+    /**
+     * M1 修复：解析 SMTP 密码
+     *
+     * 库中可能是加密存储的密文（SecretBox），也可能是升级前的历史明文；
+     * 密文但站点密钥缺失/损坏时返回空串（宁可发信失败也不要发出错误凭据）。
+     *
+     * @param string $stored 库中存储值
+     * @return string 明文密码
+     */
+    private static function resolvePassword($stored)
+    {
+        if ($stored === '') {
+            return '';
+        }
+        if (!SecretBox::isEncrypted($stored)) {
+            return $stored;
+        }
+        try {
+            return SecretBox::decrypt($stored);
+        } catch (\Throwable $e) {
+            return '';
+        }
     }
 
     /**

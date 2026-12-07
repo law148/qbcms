@@ -12,7 +12,30 @@ $title = $isEdit ? '编辑轮播' : '添加轮播';
 $sliderType = $slider['type'] ?? 'custom';
 $config = $slider['config'] ?? [];
 $isCustom = $sliderType === 'custom';
-$kePath = 'assets/kindeditor/';
+
+/**
+ * 生成一行图片选择入口（MediaPicker：本地选择 + 上传 + 文件库浏览）
+ * 替代原 KindEditor imageDialog / filemanagerDialog 弹窗。
+ *
+ * @param int|string $index   行序号（动态新增行模板传 __IDX__）
+ * @param bool       $isTemplate 是否生成模板（仅用于 JS 动态新增行）
+ * @return string
+ */
+$mkPicker = function ($index, $isTemplate = false) {
+    $idx = $isTemplate ? '__IDX__' : (string)$index;
+    return \qbcms\Core\MediaPicker::pickerMarkup('slider-img-' . $idx, [
+        'browse_scope'  => 'content',
+        'preview_id'   => 'slider-prev-' . $idx,
+        'button_text'  => '上传',
+        'button_class' => 'btn btn-sm',
+        'subdir'       => 'image',
+        'watermark'    => false,
+        'with_browse'  => true,
+        'browse_text'  => '文件库',
+        'browse_dir'   => 'image',
+    ]);
+};
+$pickerTpl = $mkPicker(0, true);
 ?>
 <div class="page-header">
     <div class="page-header-left">
@@ -99,13 +122,12 @@ $kePath = 'assets/kindeditor/';
                             <div style="flex:1.5;">
                                 <label style="font-size:12px;color:#666;margin-bottom:4px;display:block;">图片地址</label>
                                 <div style="display:flex;gap:4px;align-items:center;">
-                                    <input type="text" name="items[<?php echo $index; ?>][image]" value="<?php echo e($item['image'] ?? ''); ?>" class="input-full" placeholder="图片URL" style="flex:1;min-width:120px;" onchange="sliderPreview(this)">
-                                    <button type="button" class="btn btn-sm" onclick="sliderUpload(this)">上传</button>
-                                    <button type="button" class="btn btn-sm" onclick="sliderChoose(this)">文件库</button>
+                                    <input type="text" id="slider-img-<?php echo $index; ?>" name="items[<?php echo $index; ?>][image]" value="<?php echo e($item['image'] ?? ''); ?>" class="input-full" placeholder="图片URL" style="flex:1;min-width:120px;" onchange="sliderPreview(this)">
+                                    <?php echo $mkPicker($index); ?>
                                 </div>
-                                <div class="slider-thumb" style="margin-top:4px;<?php echo empty($item['image']) ? 'display:none;' : ''; ?>">
+                                <div class="slider-thumb" id="slider-prev-<?php echo $index; ?>" style="margin-top:4px;">
                                     <?php if (!empty($item['image'])): ?>
-                                    <img src="<?php echo e($item['image']); ?>" alt="" style="max-height:60px;border-radius:3px;">
+                                    <img src="<?php echo e($item['image']); ?>" alt="">
                                     <?php endif; ?>
                                 </div>
                             </div>
@@ -181,17 +203,16 @@ $kePath = 'assets/kindeditor/';
 
 <style>
 .slider-item-row { display: flex; gap: 8px; align-items: flex-end; margin-bottom: 10px; padding: 10px; border: 1px dashed #ddd; border-radius: 4px; }
-.slider-item-row input { padding: 6px 8px; border: 1px solid #ddd; border-radius: 3px; font-size: 13px; }
+.slider-item-row input[type="text"], .slider-item-row input[type="number"] { padding: 6px 8px; border: 1px solid #ddd; border-radius: 3px; font-size: 13px; }
 .panel-header { padding: 10px 15px; background: #f8f9fa; border-bottom: 1px solid #eee; font-weight: 600; font-size: 14px; }
 .slider-thumb img { max-height: 60px; border-radius: 3px; border: 1px solid #eee; }
 </style>
 
-<link rel="stylesheet" href="<?php echo $kePath; ?>themes/default/default.css">
-<script src="<?php echo $kePath; ?>kindeditor-all-min.js"></script>
-<script src="<?php echo $kePath; ?>lang/zh-CN.js"></script>
+<script><?php echo \qbcms\Core\MediaPicker::pickerJS(); ?></script>
 <script>
 var itemIndex = <?php echo count($items); ?>;
 var maxItems = <?php echo (int)($slider['num'] ?? 5); ?>;
+var sliderPickerTpl = <?php echo json_encode($pickerTpl, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
 
 function toggleType(type) {
     document.getElementById('customPanel').style.display = (type === 'custom') ? 'block' : 'none';
@@ -208,10 +229,10 @@ function addSliderItem() {
     div.className = 'slider-item-row';
     div.innerHTML = '<div style="flex:1.5;"><label style="font-size:12px;color:#666;margin-bottom:4px;display:block;">图片地址</label>' +
         '<div style="display:flex;gap:4px;align-items:center;">' +
-        '<input type="text" name="items[' + itemIndex + '][image]" class="input-full" placeholder="图片URL" style="flex:1;min-width:120px;" onchange="sliderPreview(this)">' +
-        '<button type="button" class="btn btn-sm" onclick="sliderUpload(this)">上传</button>' +
-        '<button type="button" class="btn btn-sm" onclick="sliderChoose(this)">文件库</button></div>' +
-        '<div class="slider-thumb" style="margin-top:4px;display:none;"></div></div>' +
+        '<input type="text" id="slider-img-' + itemIndex + '" name="items[' + itemIndex + '][image]" class="input-full" placeholder="图片URL" style="flex:1;min-width:120px;" onchange="sliderPreview(this)">' +
+        sliderPickerTpl.replace(/__IDX__/g, itemIndex) +
+        '</div>' +
+        '<div class="slider-thumb" id="slider-prev-' + itemIndex + '" style="margin-top:4px;"></div></div>' +
         '<div style="flex:1;"><label style="font-size:12px;color:#666;margin-bottom:4px;display:block;">标题（可选）</label>' +
         '<input type="text" name="items[' + itemIndex + '][title]" class="input-full" placeholder="显示标题" style="width:100%;"></div>' +
         '<div style="flex:1;"><label style="font-size:12px;color:#666;margin-bottom:4px;display:block;">跳转链接</label>' +
@@ -220,6 +241,8 @@ function addSliderItem() {
         '<input type="number" name="items[' + itemIndex + '][sort_order]" value="' + itemIndex + '" style="width:60px;"></div>' +
         '<button type="button" class="btn btn-sm btn-danger" onclick="this.closest(\'.slider-item-row\').remove()">删除</button>';
     container.appendChild(div);
+    // 动态新增的 MediaPicker 需要重新绑定（bind 幂等，可重复调用）
+    if (typeof window.qbcmsMediaPickerRefresh === 'function') { window.qbcmsMediaPickerRefresh(); }
     itemIndex++;
 }
 
@@ -228,55 +251,6 @@ function sliderPreview(input) {
     if (!row) return;
     var thumbDiv = row.querySelector('.slider-thumb');
     if (!thumbDiv) return;
-    if (input.value) {
-        thumbDiv.innerHTML = '<img src="' + input.value + '" alt="" style="max-height:60px;border-radius:3px;">';
-        thumbDiv.style.display = 'block';
-    } else {
-        thumbDiv.innerHTML = '';
-        thumbDiv.style.display = 'none';
-    }
+    thumbDiv.innerHTML = input.value ? '<img src="' + input.value + '" alt="">' : '';
 }
-
-KindEditor.ready(function(K) {
-    window.sliderUpload = function(btn) {
-        var input = btn.parentNode.querySelector('input[type="text"]');
-        if (!input) return;
-        var uploadEditor = K.editor({
-            uploadJson: '<?php echo $kePath; ?>php/upload_json.php?subdir=image&watermark=0',
-            fileManagerJson: '<?php echo $kePath; ?>php/file_manager_json.php',
-            allowFileManager: true
-        });
-        uploadEditor.loadPlugin('image', function() {
-            uploadEditor.plugin.imageDialog({
-                showRemote: false,
-                imageUrl: input.value,
-                clickFn: function(url) {
-                    input.value = url;
-                    sliderPreview(input);
-                    uploadEditor.hideDialog();
-                }
-            });
-        });
-    };
-
-    window.sliderChoose = function(btn) {
-        var input = btn.parentNode.querySelector('input[type="text"]');
-        if (!input) return;
-        var fmEditor = K.editor({
-            fileManagerJson: '<?php echo $kePath; ?>php/file_manager_json.php',
-            allowFileManager: true
-        });
-        fmEditor.loadPlugin('filemanager', function() {
-            fmEditor.plugin.filemanagerDialog({
-                viewType: 'VIEW',
-                dirName: 'image',
-                clickFn: function(url) {
-                    input.value = url;
-                    sliderPreview(input);
-                    fmEditor.hideDialog();
-                }
-            });
-        });
-    };
-});
 </script>

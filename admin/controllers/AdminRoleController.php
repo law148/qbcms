@@ -49,6 +49,13 @@ class AdminRoleController extends Controller
         $id = (int)input('id', 0, 'get');
         $roleModel = new AdminRoleModel();
         $permMap = AdminRoleModel::getPermissionMap();
+        // 权限点注册表里的分组覆盖授权页硬编码分组（未设置时回退硬编码）
+        $registryGroups = [];
+        try {
+            $registryGroups = (new \qbcms\Core\PermissionRegistry())->groups('admin');
+        } catch (\Throwable $e) {
+            $registryGroups = [];
+        }
 
         $role = null;
         $selectedPerms = [];
@@ -73,6 +80,7 @@ if ($id > 0) {
         $this->adminDisplay('admin_role_form', [
             'role'           => $role,
             'permMap'        => $permMap,
+            'registryGroups' => $registryGroups,
             'selectedPerms'  => $selectedPerms,
             'isSuper'        => $isSuper,
             'admin'         => $this->getAdmin(),

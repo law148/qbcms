@@ -212,17 +212,55 @@ class Hook
     /**
      * 移除指定事件的所有监听器，或全部事件
      *
-     * @param string|null $event 事件标识，null 表示移除全部
+     * 为兼容插件按 `plugin.{name}.*` 约定整批注销钩子，本方法额外支持尾部 `*` 通配：
+     * 传入 `'plugin.album.*'` 等同移除所有以 `plugin.album.` 为前缀的事件监听。
+     *
+     * @param string|null $event 事件标识（支持尾部 `*` 通配），null 表示移除全部
      * @return void
      */
     public function removeAll($event = null)
     {
         if ($event === null) {
             $this->listeners = [];
-        } else {
-            $event = $this->normalizeEvent($event);
-            unset($this->listeners[$event]);
+            return;
         }
+
+        $event = $this->normalizeEvent($event);
+
+        // 尾部通配：转交前缀移除，避免退化为不退化的精确匹配（空操作）
+        if (substr($event, -1) === '*') {
+            $this->removeByPrefix(rtrim($event, '*'));
+            return;
+        }
+
+        unset($this->listeners[$event]);
+    }
+
+    /**
+     * 移除所有以指定前缀开头的事件监听器
+     *
+     * 插件注册的钩子统一采用 `plugin.{name}.{event}` 命名约定，
+     * 停用 / 卸载插件时需按前缀整批清除其监听器。
+     *
+     * @param string $prefix 事件名前缀（小写、点号分隔，如 'plugin.album.'）
+     * @return int 被移除的事件数量
+     */
+    public function removeByPrefix($prefix)
+    {
+        $prefix = $this->normalizeEvent($prefix);
+        if ($prefix === '') {
+            return 0;
+        }
+
+        $removed = 0;
+        foreach (array_keys($this->listeners) as $event) {
+            if (strpos($event, $prefix) === 0) {
+                unset($this->listeners[$event]);
+                $removed++;
+            }
+        }
+
+        return $removed;
     }
 
     /**

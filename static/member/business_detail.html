@@ -1,0 +1,24 @@
+{include:head.html}
+{include:header.html}
+<link rel="stylesheet" href="/static/member/member.css">
+
+<div class="main">
+    <div class="container member-container">
+        <div class="member-layout">
+            <aside class="member-sidebar">
+                {raw:member_sidebar}
+            </aside>
+            <main class="member-content">
+                <div class="contribution-wrap">
+                    <div class="contribution-header">
+                        <h1>业务详情</h1>
+                        <a href="{raw:back_url}" class="btn-outline">返回我的业务</a>
+                    </div>
+                    {raw:detail_html}
+                </div>
+            </main>
+        </div>
+    </div>
+</div>
+
+{include:footer.html}

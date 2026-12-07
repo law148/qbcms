@@ -1,0 +1,10 @@
+# 禁止直接 HTTP 访问密钥目录（公钥由 PHP 文件系统 API 读取，不受此限制）
+# 私钥绝不放在本目录，必须离线保管。
+
+<IfModule mod_authz_core.c>
+    Require all denied
+</IfModule>
+<IfModule !mod_authz_core.c>
+    Order deny,allow
+    Deny from all
+</IfModule>

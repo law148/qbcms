@@ -10,9 +10,21 @@ use qbcms\Core\Log;
  */
 class ArticleController extends Controller
 {
-    public function __construct() {
+public function __construct() {
         parent::__construct();
         $this->checkAdminLogin();
+    }
+
+    /**
+     * SEC-03：写操作要求精确的 article 权限
+     *
+     * 入口层 checkAdminPermission() 允许 article_audit 等子权限进入本控制器，
+     * 但删除、批量操作、新建、编辑必须持有 article 本身，避免子权限越权改写内容。
+     */
+    private function requireWritePerm() {
+        if (!$this->hasPermission('article')) {
+            redirect(admin_url('Dashboard'));
+        }
     }
 
     /**
@@ -24,9 +36,11 @@ class ArticleController extends Controller
         $likeModel = $this->model('ArticleLike');
         $favModel = $this->model('ArticleFavorite');
 
-        $page = (int)input('page', 1, 'get');
+$page = (int)input('page', 1, 'get');
         $cid  = (int)input('cid', 0, 'get');
         $keyword = input('keyword', '', 'get');
+        // 专题筛选：专题管理页「专题文章」链接带 topic_id 进入，只看该专题下的文章
+        $topicId = (int)input('topic_id', 0, 'get');
 
         if ($page < 1) $page = 1;
         $pageSize = (int)input('pageSize', get_admin_pagesize('article'), 'get');
@@ -34,7 +48,7 @@ class ArticleController extends Controller
             $pageSize = get_admin_pagesize('article');
         }
 
-$result = $articleModel->getListWithCategory($page, $pageSize, $cid, $keyword);
+$result = $articleModel->getListWithCategory($page, $pageSize, $cid, $keyword, $topicId);
 
         // 批量获取点赞数、收藏数
         $articleIds = array_column($result['list'], 'id');
@@ -51,7 +65,17 @@ $result = $articleModel->getListWithCategory($page, $pageSize, $cid, $keyword);
         }
         unset($row);
 
-        $tree = $categoryModel->getTree(0, 0, false);
+// 后台维护口径：隐藏栏目（is_visible=0）仍需可选中，前台由可见性统一拦截
+        $tree = $categoryModel->getTreeByModel('article', 0, 0, false);
+
+        // 当前筛选的专题（专题管理页跳转而来时用于页面提示与重置）
+        $currentTopic = null;
+        if ($topicId > 0) {
+            $currentTopic = $this->model('Topic')->findById($topicId);
+            if (!$currentTopic) {
+                $topicId = 0;
+            }
+        }
 
         $this->adminDisplay('article_index', [
             'list'        => $result['list'],
@@ -61,6 +85,8 @@ $result = $articleModel->getListWithCategory($page, $pageSize, $cid, $keyword);
             'pageSize'    => $result['pageSize'],
             'cid'         => $cid,
             'keyword'     => $keyword,
+            'topicId'     => $topicId,
+            'currentTopic' => $currentTopic,
             'tree'        => $tree,
             'admin'       => $this->getAdmin(),
         ]);
@@ -69,14 +95,16 @@ $result = $articleModel->getListWithCategory($page, $pageSize, $cid, $keyword);
     /**
      * 发表文章
      */
-    public function create() {
+public function create() {
+        $this->requireWritePerm();
         $categoryModel = $this->model('Category');
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $this->store(0);
         }
 
-        $tree = $categoryModel->getTree(0, 0, false);
+        // 后台维护口径：隐藏栏目（is_visible=0）仍需可选中，前台由可见性统一拦截
+        $tree = $categoryModel->getTreeByModel('article', 0, 0, false);
         $cid = (int)input('cid', 0, 'get');
 
         $topicModel = $this->model('Topic');
@@ -102,7 +130,8 @@ $result = $articleModel->getListWithCategory($page, $pageSize, $cid, $keyword);
     /**
      * 编辑文章
      */
-    public function edit() {
+public function edit() {
+        $this->requireWritePerm();
         $articleModel = $this->model('Article');
         $categoryModel = $this->model('Category');
         $id = (int)input('id', 0, 'get');
@@ -120,7 +149,8 @@ $result = $articleModel->getListWithCategory($page, $pageSize, $cid, $keyword);
             redirect(admin_url('Article'));
         }
 
-        $tree = $categoryModel->getTree(0, 0, false);
+        // 后台维护口径：隐藏栏目（is_visible=0）仍需可选中，前台由可见性统一拦截
+        $tree = $categoryModel->getTreeByModel('article', 0, 0, false);
 
         $topicModel = $this->model('Topic');
         $topics = $topicModel->getActiveList();
@@ -142,7 +172,8 @@ $result = $articleModel->getListWithCategory($page, $pageSize, $cid, $keyword);
     /**
      * 批量删除文章
      */
-    public function batchDelete() {
+public function batchDelete() {
+        $this->requireWritePerm();
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             redirect(admin_url('Article'));
         }
@@ -167,12 +198,13 @@ $result = $articleModel->getListWithCategory($page, $pageSize, $cid, $keyword);
                 $articleTagModel->deleteByArticle($id);
                 $articleModel->deleteById($id);
                 hook('article.after_delete', $id, $article);
-                Log::record('article', 'delete', $id, $article['title'] ?? '');
+Log::record('article', 'delete', $id, $article['title'] ?? '');
                 $count++;
 
-                if (site_config('html_static_enable', '0') === '1' && site_config('html_static_auto', '0') === '1') {
+                if (html_static_auto_enabled()) {
                     $sh = new \qbcms\Core\StaticHtml();
-                    $sh->refreshArticle($id, 'delete');
+                    // 记录已删除，栏目必须在出库前透传，否则别名目录里的旧产物清不掉
+                    $sh->refreshArticle($id, 'delete', ['category_id' => (int)($article['category_id'] ?? 0)]);
                 }
             }
         }
@@ -186,7 +218,8 @@ $result = $articleModel->getListWithCategory($page, $pageSize, $cid, $keyword);
     /**
      * 批量修改文章状态
      */
-    public function batchStatus() {
+public function batchStatus() {
+        $this->requireWritePerm();
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             redirect(admin_url('Article'));
         }
@@ -203,23 +236,75 @@ $result = $articleModel->getListWithCategory($page, $pageSize, $cid, $keyword);
             $articleModel->updateById($id, ['status' => $status]);
             Log::record('article', 'status', $id, '状态改为 ' . $status);
 
-            if (site_config('html_static_enable', '0') === '1' && site_config('html_static_auto', '0') === '1') {
+            if (html_static_auto_enabled()) {
                 $sh = new \qbcms\Core\StaticHtml();
                 $sh->refreshArticle($id, $status == 1 ? 'publish' : 'draft');
             }
         }
 
-        // 状态变化会影响首页/栏目页模板缓存，必须同步清除
+// 状态变化会影响首页/栏目页模板缓存，必须同步清除
         $this->clearTplCache();
 
         redirect(admin_url('Article') . '&saved=' . count($ids));
     }
 
     /**
+     * 切换单篇文章的显示状态（1 ↔ 0）
+     *
+     * 供列表「状态」列的一体化按钮使用：按钮文字即当前状态，点击即切换。
+     * 写权限、日志、静态刷新与批量 batchStatus() 同一套口径，只改一条；
+     * 回跳时保留列表当前的栏目 / 专题 / 关键词 / 页码筛选。
+     */
+    public function articleStatus() {
+        $this->requireWritePerm();
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect(admin_url('Article'));
+        }
+
+        $id = (int)input('id', 0, 'post');
+        if ($id <= 0) {
+            $id = (int)input('id', 0, 'get');
+        }
+
+        // 回跳参数：仅保留有效筛选，避免把空条件拼进地址
+        $back = [];
+        $cid     = (int)input('cid', 0, 'post');
+        $topicId = (int)input('topic_id', 0, 'post');
+        $keyword = trim((string)input('keyword', '', 'post'));
+        $page    = (int)input('page', 1, 'post');
+        if ($cid > 0) { $back['cid'] = $cid; }
+        if ($topicId > 0) { $back['topic_id'] = $topicId; }
+        if ($keyword !== '') { $back['keyword'] = $keyword; }
+        if ($page > 1) { $back['page'] = $page; }
+        $backUrl = admin_url('Article', 'index', $back);
+
+        $articleModel = $this->model('Article');
+        $article = $id > 0 ? $articleModel->findById($id, 'id,status') : null;
+        if (!$article) {
+            redirect($backUrl . '&error=' . urlencode('文章不存在'));
+        }
+
+        $newStatus = ((int)$article['status'] === 1) ? 0 : 1;
+        $articleModel->updateById($id, ['status' => $newStatus]);
+        Log::record('article', 'status', $id, '状态改为 ' . $newStatus);
+
+        if (html_static_auto_enabled()) {
+            $sh = new \qbcms\Core\StaticHtml();
+            $sh->refreshArticle($id, $newStatus == 1 ? 'publish' : 'draft');
+        }
+
+        // 状态变化会影响首页/栏目页模板缓存，必须同步清除
+        $this->clearTplCache();
+
+        redirect($backUrl . '&saved=1');
+    }
+
+    /**
      * 批量设置/取消文章置顶或推荐
      * 通过 flag 指定字段（is_top / is_recommend），value 0=取消 1=设置
      */
-    public function batchFlag() {
+public function batchFlag() {
+        $this->requireWritePerm();
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             redirect(admin_url('Article'));
         }
@@ -255,7 +340,7 @@ $result = $articleModel->getListWithCategory($page, $pageSize, $cid, $keyword);
             $articleModel->updateById($id, [$flag => $value, 'type' => $type]);
             Log::record('article', 'flag', $id, ($value ? '设置' : '取消') . $flagLabel);
 
-            if (site_config('html_static_enable', '0') === '1' && site_config('html_static_auto', '0') === '1') {
+            if (html_static_auto_enabled()) {
                 $sh = new \qbcms\Core\StaticHtml();
                 $sh->refreshArticle($id, 'edit');
             }
@@ -267,10 +352,78 @@ $result = $articleModel->getListWithCategory($page, $pageSize, $cid, $keyword);
         redirect(admin_url('Article') . '&saved=' . count($ids));
     }
 
+/**
+     * 批量移动文章到指定栏目
+     * 用于把同一栏目下的部分或全部文章一次性迁移到另一文章栏目，避免逐条编辑
+     */
+    public function batchMove() {
+        $this->requireWritePerm();
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect(admin_url('Article'));
+        }
+
+        $idsStr    = input('ids', '', 'post');
+        $targetCid = (int)input('target_cid', 0, 'post');
+        $ids = array_filter(array_map('intval', explode(',', $idsStr)));
+        if (empty($ids)) {
+            redirect(admin_url('Article') . '&error=' . urlencode('未选择任何文章'));
+        }
+        if ($targetCid <= 0) {
+            redirect(admin_url('Article') . '&error=' . urlencode('请选择目标栏目'));
+        }
+
+        // 目标栏目校验：必须存在且为文章类型栏目（与单篇编辑的归属校验口径一致）
+        $catRow = $this->model('Category')->findById($targetCid);
+        if (!$catRow || strtolower((string)($catRow['model'] ?? 'article')) !== 'article') {
+            redirect(admin_url('Article') . '&error=' . urlencode('所选目标栏目不是文章类型栏目'));
+        }
+
+        $articleModel = $this->model('Article');
+        $targetName = (string)($catRow['name'] ?? ('#' . $targetCid));
+        $staticAuto = html_static_auto_enabled();
+        $moved = 0;
+        $skipped = 0;
+
+        foreach ($ids as $id) {
+            $article = $articleModel->findById($id, 'id,title,category_id');
+            // 文章不存在或已在目标栏目：跳过，不计入移动数
+            if (!$article || (int)$article['category_id'] === $targetCid) {
+                $skipped++;
+                continue;
+            }
+
+            $articleModel->updateById($id, [
+                'category_id' => $targetCid,
+                'update_time' => time(),
+            ]);
+            Log::record('article', 'move', $id, '移动到栏目「' . $targetName . '」');
+
+            if ($staticAuto) {
+                $sh = new \qbcms\Core\StaticHtml();
+                // 换栏目：旧栏目已由 updateById 覆盖，须把旧归属透传，清掉旧别名目录里的旧文件
+                $sh->refreshArticle($id, 'edit', [
+                    'category_id'     => $targetCid,
+                    'old_category_id' => (int)($article['category_id'] ?? 0),
+                ]);
+            }
+            $moved++;
+        }
+
+        // 栏目归属变化会影响原栏目页、目标栏目页与首页模板缓存，必须同步清除
+        $this->clearTplCache();
+
+        $url = admin_url('Article') . '&moved=' . $moved . $this->hiddenCategoryWarn($catRow);
+        if ($skipped > 0) {
+            $url .= '&skipped=' . $skipped;
+        }
+        redirect($url);
+    }
+
     /**
      * 删除文章（先存入回收站再删除）
      */
     public function delete() {
+        $this->requireWritePerm();
         // M1 修复：删除操作强制 POST，防止 CSRF 诱导
         if (PHP_SAPI !== 'cli' && $_SERVER['REQUEST_METHOD'] !== 'POST') {
             redirect(admin_url('Article'));
@@ -303,16 +456,34 @@ $result = $articleModel->getListWithCategory($page, $pageSize, $cid, $keyword);
         // Action：删除完成后通知插件
         hook('article.after_delete', $id, $article);
 
-        // 静态 HTML 更新
-        if (site_config('html_static_enable', '0') === '1' && site_config('html_static_auto', '0') === '1') {
+// 静态 HTML 更新
+        if (html_static_auto_enabled()) {
             $sh = new \qbcms\Core\StaticHtml();
-            $sh->refreshArticle($id, 'delete');
+            // 记录已删除，栏目必须在出库前透传，否则别名目录里的旧产物清不掉
+            $sh->refreshArticle($id, 'delete', ['category_id' => (int)($article['category_id'] ?? 0)]);
         }
 
         // 文章变化会影响首页/栏目页模板缓存，必须同步清除
         $this->clearTplCache();
 
         redirect(admin_url('Article') . '&deleted=1');
+    }
+
+/**
+     * 保存到「前台隐藏」栏目时的提示后缀（只提示，不阻断保存）
+     *
+     * 隐藏栏目在后台仍可正常选择与维护（栏目树按 visibleOnly=false 取），
+     * 但前台列表页、详情页与标签一律不输出，避免"后台看得见、前台打不开"的困惑。
+     *
+     * @param array|false $catRow 栏目记录
+     * @return string 形如 `&warn=xxx`；无需提示时为空串
+     */
+    private function hiddenCategoryWarn($catRow) {
+        if (!is_array($catRow) || !isset($catRow['is_visible']) || (int)$catRow['is_visible'] === 1) {
+            return '';
+        }
+        $name = (string)($catRow['name'] ?? '');
+        return '&warn=' . urlencode('所属栏目「' . $name . '」当前为前台隐藏状态：内容可正常维护，但前台列表与详情一律不可访问。');
     }
 
     /**
@@ -383,6 +554,13 @@ $result = $articleModel->getListWithCategory($page, $pageSize, $cid, $keyword);
             $url = $id > 0 ? admin_url('Article', 'edit', ['id' => $id]) : admin_url('Article', 'create');
             redirect($url . '&error=' . $err);
         }
+        // 栏目归属校验：文章只能挂到 model=article 的栏目，跨模型提交一律拒绝
+        $catRow = $this->model('Category')->findById($categoryId);
+        if (!$catRow || strtolower((string)($catRow['model'] ?? 'article')) !== 'article') {
+            $err = urlencode('所选栏目不是文章类型栏目');
+            $url = $id > 0 ? admin_url('Article', 'edit', ['id' => $id]) : admin_url('Article', 'create');
+            redirect($url . '&error=' . $err);
+        }
 
         $data = [
             'title'        => $title,
@@ -409,7 +587,11 @@ $result = $articleModel->getListWithCategory($page, $pageSize, $cid, $keyword);
         $tagsInput = str_replace(['，', '、'], ',', $tagsInput);
         $tagNames = array_filter(array_map('trim', explode(',', $tagsInput)));
 
-        if ($id > 0) {
+if ($id > 0) {
+            // 换栏目场景：先取原归属，静态刷新据此清理旧栏目别名目录里的旧文件
+            $beforeRow     = $this->model('Article')->findById($id, 'id,category_id');
+            $oldCategoryId = $beforeRow ? (int)$beforeRow['category_id'] : 0;
+
             // Filter：编辑前允许插件修改数据
             $data = apply_filter('article.before_edit', $data, $id);
 
@@ -424,16 +606,19 @@ $result = $articleModel->getListWithCategory($page, $pageSize, $cid, $keyword);
             // Action：编辑完成后通知插件
             hook('article.after_edit', $id, $data);
 
-            // 静态 HTML 更新
-            if (site_config('html_static_enable', '0') === '1' && site_config('html_static_auto', '0') === '1') {
+// 静态 HTML 更新
+            if (html_static_auto_enabled()) {
                 $sh = new \qbcms\Core\StaticHtml();
-                $sh->refreshArticle($id, 'edit');
+                $sh->refreshArticle($id, 'edit', [
+                    'category_id'     => $categoryId,
+                    'old_category_id' => $oldCategoryId,
+                ]);
             }
 
             // 文章变化会影响首页/栏目页模板缓存，必须同步清除
             $this->clearTplCache();
 
-            redirect(admin_url('Article') . '&saved=1');
+            redirect(admin_url('Article') . '&saved=1' . $this->hiddenCategoryWarn($catRow));
         } else {
             // Filter：创建前允许插件修改数据
             $data = apply_filter('article.before_create', $data);
@@ -452,7 +637,7 @@ $result = $articleModel->getListWithCategory($page, $pageSize, $cid, $keyword);
             hook('article.after_create', $newId, $data);
 
             // 静态 HTML 更新（新建文章同样需要生成文章页、栏目页与首页）
-            if (site_config('html_static_enable', '0') === '1' && site_config('html_static_auto', '0') === '1') {
+            if (html_static_auto_enabled()) {
                 $sh = new \qbcms\Core\StaticHtml();
                 $sh->refreshArticle($newId, 'publish');
             }
@@ -460,7 +645,7 @@ $result = $articleModel->getListWithCategory($page, $pageSize, $cid, $keyword);
             // 文章变化会影响首页/栏目页模板缓存，必须同步清除
             $this->clearTplCache();
 
-            redirect(admin_url('Article') . '&saved=1');
+            redirect(admin_url('Article') . '&saved=1' . $this->hiddenCategoryWarn($catRow));
         }
     }
 }

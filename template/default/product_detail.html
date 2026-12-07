@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{var:title} - {qbcms:site_name}</title>
+<meta name="keywords" content="{qbcms:site_keywords}">
+<meta name="description" content="{qbcms:site_description}">
+<meta property="og:type" content="product">
+<meta property="og:title" content="{var:title}">
+<meta property="og:description" content="{qbcms:site_description}">
+<link rel="canonical" href="{qbcms:page_url}">
+{raw:breadcrumb_schema}
+<link rel="icon" type="image/x-icon" href="/favicon.ico">
+<link rel="stylesheet" href="/template/default/css/style.css">
+<link rel="stylesheet" href="/static/vendor/swiper/swiper-bundle.min.css">
+<link rel="stylesheet" href="/static/detail/detail.css">
+<link rel="stylesheet" href="/static/detail/model-detail.css">
+<style>
+/* ===== 产品详情页 ===== */
+.product-detail-card {
+    background: #fff;
+    border: 1px solid #eceef2;
+    border-radius: 10px;
+    padding: 24px;
+    margin-bottom: 20px;
+}
+.product-top {
+    display: flex;
+    gap: 30px;
+    align-items: flex-start;
+}
+.product-gallery {
+    width: 42%;
+    flex-shrink: 0;
+}
+.product-swiper {
+    width: 100%;
+    background: #f5f7fa;
+    border-radius: 8px;
+    overflow: hidden;
+    aspect-ratio: 1 / 1;
+}
+.product-swiper .swiper-slide {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: grab;
+}
+.product-swiper .swiper-slide:active { cursor: grabbing; }
+.product-swiper .swiper-slide img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+.product-swiper .no-thumb {
+    color: #c2c9d6;
+    font-size: 72px;
+}
+/* 主图左右箭头 */
+.product-swiper .swiper-button-prev,
+.product-swiper .swiper-button-next {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: rgba(255,255,255,.88);
+    color: #4A6CF7;
+    box-shadow: 0 2px 8px rgba(0,0,0,.12);
+    transition: background .2s, color .2s;
+}
+.product-swiper .swiper-button-prev:hover,
+.product-swiper .swiper-button-next:hover { background: #4A6CF7; color: #fff; }
+.product-swiper .swiper-button-prev:after,
+.product-swiper .swiper-button-next:after { font-size: 16px; font-weight: 700; }
+.product-swiper .swiper-pagination-bullet { background: #c2c9d6; opacity: 1; }
+.product-swiper .swiper-pagination-bullet-active { background: #4A6CF7; }
+/* 单图时隐藏箭头与分页 */
+.product-swiper.single .swiper-button-prev,
+.product-swiper.single .swiper-button-next,
+.product-swiper.single .swiper-pagination { display: none; }
+
+/* 缩略图导航条 */
+.product-thumbs {
+    display: flex;
+    gap: 10px;
+    margin-top: 12px;
+    flex-wrap: wrap;
+}
+.product-thumbs:empty { display: none; }
+.product-thumbs .thumb-item {
+    width: 72px;
+    height: 72px;
+    border-radius: 6px;
+    overflow: hidden;
+    border: 2px solid #e6e9ef;
+    background: #f5f7fa;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: border-color .2s;
+}
+.product-thumbs .thumb-item img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.product-thumbs .thumb-item.active { border-color: #4A6CF7; }
+.product-thumbs.single { display: none; }
+
+.product-summary {
+    flex: 1;
+    min-width: 0;
+}
+.product-summary h1.product-title {
+    font-size: 24px;
+    line-height: 1.4;
+    color: #22262e;
+    margin: 0 0 14px;
+    font-weight: 700;
+}
+.product-brief-meta {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    font-size: 13px;
+    color: #99a0ac;
+    margin-bottom: 18px;
+}
+.product-brief-meta .brand-badge {
+    color: #4A6CF7;
+    background: #f0f4ff;
+    border-radius: 4px;
+    padding: 2px 10px;
+}
+
+.product-price-bar {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    background: #f7f9ff;
+    border-radius: 8px;
+    padding: 18px 20px;
+    margin-bottom: 18px;
+}
+.product-price-bar .price-now {
+    color: #e8452c;
+    font-weight: 700;
+    font-size: 32px;
+    line-height: 1;
+}
+.product-price-bar .price-now .currency { font-size: 18px; margin-right: 2px; }
+.product-price-bar.price-empty .price-now { color: #99a0ac; font-size: 22px; font-weight: 500; }
+.product-price-bar .price-note { color: #99a0ac; font-size: 13px; }
+
+.product-attrs {
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 18px;
+}
+.product-attrs tr { border-bottom: 1px dashed #f0f2f5; }
+.product-attrs th {
+    width: 110px;
+    text-align: left;
+    vertical-align: top;
+    padding: 10px 0;
+    color: #99a0ac;
+    font-weight: 400;
+    font-size: 14px;
+}
+.product-attrs td {
+    padding: 10px 0;
+    color: #333;
+    font-size: 14px;
+    line-height: 1.6;
+}
+.stock-in { color: #52c41a; }
+.stock-out { color: #b0b6c1; }
+
+.product-desc-block {
+    color: #555;
+    font-size: 14px;
+    line-height: 1.8;
+    margin-bottom: 20px;
+}
+
+.product-actions {
+    display: flex;
+    gap: 14px;
+    flex-wrap: wrap;
+}
+.product-actions .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 132px;
+    height: 46px;
+    padding: 0 26px;
+    border-radius: 6px;
+    font-size: 15px;
+    font-weight: 500;
+    line-height: 1;
+    letter-spacing: 1px;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background 0.2s, border-color 0.2s, color 0.2s, box-shadow 0.2s;
+}
+.product-actions .btn-primary {
+    background: #4A6CF7;
+    color: #fff;
+    border: 1px solid #4A6CF7;
+    box-shadow: 0 4px 12px rgba(74, 108, 247, 0.25);
+}
+.product-actions .btn-primary:hover { background: #3b5de7; border-color: #3b5de7; color: #fff; box-shadow: 0 6px 16px rgba(74, 108, 247, 0.32); }
+.product-actions .btn-outline {
+    background: #fff;
+    color: #4A6CF7;
+    border: 1px solid #4A6CF7;
+}
+.product-actions .btn-outline:hover { background: #f0f4ff; color: #3b5de7; border-color: #3b5de7; }
+.product-actions .btn:active { transform: translateY(1px); }
+
+/* 详情 / 规格 区块 */
+.product-section {
+    background: #fff;
+    border: 1px solid #eceef2;
+    border-radius: 10px;
+    padding: 24px;
+    margin-bottom: 20px;
+}
+.product-section .section-header {
+    border-bottom: 2px solid #4A6CF7;
+    margin-bottom: 18px;
+    padding-bottom: 10px;
+}
+.product-section .section-header h2 { font-size: 18px; color: #333; margin: 0; }
+.product-section:empty { display: none; }
+.product-detail-content { font-size: 15px; line-height: 1.9; color: #333; }
+.product-detail-content img { max-width: 100%; border-radius: 6px; }
+.specs-text {
+    white-space: pre-line;
+    font-size: 14px;
+    line-height: 1.9;
+    color: #444;
+}
+
+.comment-section { margin-bottom: 20px; }
+.comment-section:has(.comment-form) { padding-bottom: 4px; } /* 让按钮底部别贴边 */
+
+/* 上一篇 / 下一篇 */
+.product-page-nav {
+    background: #fff;
+    border: 1px solid #eceef2;
+    border-radius: 10px;
+    padding: 16px 24px;
+    margin-bottom: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    font-size: 14px;
+}
+.product-page-nav a { color: #4A6CF7; }
+.product-page-nav a:hover { text-decoration: underline; }
+.product-page-nav .no-link { color: #b0b6c1; }
+
+/* 相关产品 */
+.related-products .related-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 20px;
+}
+.related-card {
+    width: calc(25% - 15px);
+    border: 1px solid #eceef2;
+    border-radius: 8px;
+    overflow: hidden;
+    background: #fff;
+    transition: box-shadow 0.2s, transform 0.2s;
+}
+.related-card:hover { box-shadow: 0 6px 18px rgba(74,108,247,0.1); transform: translateY(-2px); }
+.related-card .related-thumb {
+    width: 100%;
+    height: 160px;
+    background: #f5f7fa;
+    overflow: hidden;
+}
+.related-card .related-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.related-card .related-thumb .no-thumb {
+    display: flex; align-items: center; justify-content: center;
+    height: 100%; color: #c2c9d6; font-size: 34px;
+}
+.related-card .related-info { padding: 12px 13px 14px; }
+.related-card .related-name {
+    font-size: 14px;
+    color: #2b2f36;
+    line-height: 1.5;
+    margin: 0 0 8px;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.related-card .related-name a { color: inherit; text-decoration: none; }
+.related-card .related-name a:hover { color: #4A6CF7; }
+.related-card .related-price { color: #e8452c; font-weight: 700; font-size: 16px; }
+.related-card .related-price .currency { font-size: 12px; }
+
+@media (max-width: 768px) {
+    .product-top { flex-direction: column; gap: 18px; }
+    .product-gallery { width: 100%; }
+    .product-summary h1.product-title { font-size: 20px; }
+    .product-price-bar .price-now { font-size: 26px; }
+    .related-card { width: calc(50% - 6px); }
+}
+@media (max-width: 480px) {
+    .related-card { width: 100%; }
+}
+</style>
+</head>
+<body>
+
+{include:header.html}
+
+<!-- ===== 面包屑导航 ===== -->
+<div class="breadcrumb-wrap">
+    <div class="container">
+        <div class="breadcrumb">
+            {raw:breadcrumb}
+        </div>
+    </div>
+</div>
+
+<!-- ===== 产品详情页 ===== -->
+<div class="main">
+    <div class="container">
+        <div class="content">
+
+            <!-- 产品主体：左图右文 -->
+            <div class="product-detail-card">
+                <div class="product-top">
+                    <div class="product-gallery">
+                        <div class="swiper product-swiper" id="productSwiper"
+                             data-thumb="{var:item.thumb}"
+                             data-gallery="{raw:item.gallery}">
+                            <div class="swiper-wrapper" id="productSwiperWrapper"></div>
+                            <div class="swiper-button-prev"></div>
+                            <div class="swiper-button-next"></div>
+                            <div class="swiper-pagination"></div>
+                        </div>
+                        <div class="product-thumbs" id="productThumbs"></div>
+                    </div>
+                    <div class="product-summary">
+                        <h1 class="product-title">{var:title}</h1>
+                        <div class="product-brief-meta">
+                            <span class="brand-badge" data-brand="{var:item.brand}">{var:item.brand}</span>
+                            <span class="sku-line">货号：{var:item.sku}</span>
+                            <span class="date-line">发布时间：{var:item.time}</span>
+                        </div>
+
+                        <div class="product-price-bar" id="priceBar" data-price="{var:item.price}">
+                            <span class="price-now"><span class="currency">¥</span>{var:item.price}</span>
+                            <span class="price-note">价格仅供参考，具体以咨询报价为准</span>
+                        </div>
+
+                        <table class="product-attrs">
+                            <tbody>
+                                <tr>
+                                    <th>品牌</th>
+                                    <td data-brand-row="{var:item.brand}">{var:item.brand}</td>
+                                </tr>
+                                <tr>
+                                    <th>货号</th>
+                                    <td data-sku-row="{var:item.sku}">{var:item.sku}</td>
+                                </tr>
+                                <tr>
+                                    <th>库存</th>
+                                    <td><span class="product-stock" data-stock="{var:item.stock}">库存 {var:item.stock}</span></td>
+                                </tr>
+                                <tr>
+                                    <th>所属模型</th>
+                                    <td>{var:model.title}</td>
+                                </tr>
+                            </tbody>
+                        </table>
+
+                        <div class="product-desc-block" data-desc>
+                            {raw:item.description}
+                        </div>
+
+                        <div class="product-actions">
+                            <a href="javascript:history.back();" class="btn btn-outline">返回列表</a>
+                            <a href="javascript:void(0)" class="btn btn-primary" onclick="productInquiry()">咨询询价</a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 产品详情（富文本正文） -->
+            <div class="product-section" data-content-block>
+                <div class="section-header">
+                    <h2>产品详情</h2>
+                </div>
+                <div class="product-detail-content">
+                    {raw:item.content}
+                </div>
+            </div>
+
+            <!-- 规格参数 -->
+            <div class="product-section" data-specs-block>
+                <div class="section-header">
+                    <h2>规格参数</h2>
+                </div>
+                <div class="specs-text">{raw:item.specs}</div>
+            </div>
+
+            <!-- ===== 评论区（多态互动：target=model，提交通往 /index.php?c=Article&a=comment） ===== -->
+            <!-- 门控：模型能力「允许评论」关闭时整块不渲染；主体维度为「仅登录会员」见 comment_can_post -->
+            {if $comment_enabled}
+            <div class="comment-section">
+                <div class="section-header">
+                    <h2>评论</h2>
+                </div>
+                <div id="commentList"></div>
+                {if $comment_can_post}
+                <form id="commentForm" class="comment-form" method="post" action="/index.php?c=Article&a=comment">
+                    <input type="hidden" name="id" value="{var:id}">
+                    <input type="hidden" name="target" value="model">
+                    <input type="hidden" name="name" value="{var:model.name}">
+                    <div class="comment-field">
+                        <input type="text" name="author" class="input-text" placeholder="昵称" maxlength="30" required value="{var:comment_author}"{if $comment_author_readonly} readonly{/if}>
+                    </div>
+                    <div class="comment-field">
+                        <input type="email" name="email" class="input-text" placeholder="邮箱（不公开）" maxlength="60" value="{var:comment_email}"{if $comment_email_readonly} readonly{/if}>
+                    </div>
+                    <div class="comment-field">
+                        <textarea name="content" class="input-textarea" placeholder="说点什么……" required></textarea>
+                    </div>
+                    {if $captcha_comment}
+                    <div class="comment-field comment-captcha">
+                        <input type="text" name="captcha" class="input-text" placeholder="验证码" maxlength="4">
+                        <img src="/captcha.php?name=comment" alt="验证码" id="commentCaptcha" onclick="refreshCaptcha()">
+                    </div>
+                    {/if}
+                    <button type="submit" class="btn-submit">发表评论</button>
+                </form>
+                {else}
+                <div class="comment-login-tip">本条内容仅登录会员可评论，请先 <a href="/member/login">登录</a></div>
+                {/if}
+            </div>
+            {/if}
+
+
+            <!-- 上一篇 / 下一篇 -->
+            <div class="product-page-nav">
+                <div class="product-prev">
+                    {if $prev_url}
+                    <span>上一款：</span><a href="{var:prev_url}">{var:prev_title}</a>
+                    {else}
+                    <span class="no-link">上一款：没有了</span>
+                    {/if}
+                </div>
+                <div class="product-next">
+                    {if $next_url}
+                    <span>下一款：</span><a href="{var:next_url}">{var:next_title}</a>
+                    {else}
+                    <span class="no-link">下一款：没有了</span>
+                    {/if}
+                </div>
+            </div>
+
+            <!-- 相关产品（同模型最新推荐） -->
+            <div class="product-section related-products" id="relatedProducts">
+                <div class="section-header">
+                    <h2>相关产品</h2>
+                </div>
+                <div class="related-grid">
+                    {qbcms:contentlist name="auto" num="4"}
+                    <div class="related-card" data-card-id="[field:id]">
+                        <div class="related-thumb">
+                            <a href="[field:url]"><img src="[field:thumb]" alt="[field:title]" onerror="relatedNoImage(this)"></a>
+                        </div>
+                        <div class="related-info">
+                            <h3 class="related-name"><a href="[field:url]">[field:title]</a></h3>
+                            <div class="related-price" data-price="[field:price]"><span class="currency">¥</span>[field:price]</div>
+                        </div>
+                    </div>
+                    {/qbcms:contentlist}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+{include:footer.html}
+
+<script src="/static/vendor/swiper/swiper-bundle.min.js"></script>
+<script>
+(function () {
+    // 详情主图缺图占位
+    window.productDetailNoImage = function (img) {
+        var box = img.parentNode;
+        if (!box) return;
+        var ph = document.createElement('div');
+        ph.className = 'no-thumb';
+        ph.innerHTML = '&#128230;';
+        box.replaceChild(ph, img);
+    };
+
+    // ===== 产品画廊：图集优先；图集为空回退封面；多图可左右滑动 =====
+    var swiperEl = document.getElementById('productSwiper');
+    var wrapper = document.getElementById('productSwiperWrapper');
+    var thumbsEl = document.getElementById('productThumbs');
+
+    function cleanImageList(raw) {
+        return (raw || '').split(',').map(function (s) { return s.trim(); })
+            .filter(function (s) { return s && s !== 'null'; });
+    }
+    function uniqImages(arr) {
+        var seen = {}, out = [];
+        arr.forEach(function (x) { if (!seen[x]) { seen[x] = 1; out.push(x); } });
+        return out;
+    }
+
+    if (swiperEl && wrapper) {
+        var cover = (swiperEl.getAttribute('data-thumb') || '').trim();
+        var galleryList = uniqImages(cleanImageList(swiperEl.getAttribute('data-gallery')));
+        var images = galleryList.length ? galleryList : (cover ? [cover] : []);
+
+        images.forEach(function (src) {
+            var slide = document.createElement('div');
+            slide.className = 'swiper-slide';
+            var img = document.createElement('img');
+            img.src = src;
+            img.alt = '{var:title}';
+            img.onerror = function () { productDetailNoImage(img); };
+            slide.appendChild(img);
+            wrapper.appendChild(slide);
+        });
+
+        if (images.length === 0) {
+            var phSlide = document.createElement('div');
+            phSlide.className = 'swiper-slide';
+            phSlide.innerHTML = '<div class="no-thumb">&#128230;</div>';
+            wrapper.appendChild(phSlide);
+        }
+
+        var multi = images.length > 1;
+        if (!multi) {
+            swiperEl.classList.add('single');
+            if (thumbsEl) thumbsEl.classList.add('single');
+        }
+
+        var mainSwiper = null;
+        if (multi && typeof Swiper !== 'undefined' && thumbsEl) {
+            images.forEach(function (src, idx) {
+                var t = document.createElement('div');
+                t.className = 'thumb-item' + (idx === 0 ? ' active' : '');
+                var timg = document.createElement('img');
+                timg.src = src;
+                timg.onerror = function () { t.style.display = 'none'; };
+                t.appendChild(timg);
+                thumbsEl.appendChild(t);
+            });
+
+            mainSwiper = new Swiper(swiperEl, {
+                slidesPerView: 1,
+                spaceBetween: 0,
+                loop: false,
+                grabCursor: true,
+                navigation: {
+                    nextEl: swiperEl.querySelector('.swiper-button-next'),
+                    prevEl: swiperEl.querySelector('.swiper-button-prev')
+                },
+                pagination: {
+                    el: swiperEl.querySelector('.swiper-pagination'),
+                    clickable: true
+                },
+                on: {
+                    slideChange: function () {
+                        var idx = this.activeIndex;
+                        thumbsEl.querySelectorAll('.thumb-item').forEach(function (el, i) {
+                            el.classList.toggle('active', i === idx);
+                        });
+                    }
+                }
+            });
+
+            thumbsEl.querySelectorAll('.thumb-item').forEach(function (el, idx) {
+                el.addEventListener('click', function () { mainSwiper.slideTo(idx); });
+            });
+        }
+    }
+
+    // 价格为空 -> 面议
+    var priceBar = document.getElementById('priceBar');
+    if (priceBar) {
+        var price = (priceBar.getAttribute('data-price') || '').trim();
+        if (price === '' || price === 'null') {
+            priceBar.classList.add('price-empty');
+            priceBar.querySelector('.price-now').innerHTML = '面议';
+            var note = priceBar.querySelector('.price-note');
+            if (note) note.style.display = 'none';
+        } else if (!isNaN(parseFloat(price))) {
+            priceBar.querySelector('.price-now').innerHTML =
+                '<span class="currency">¥</span>' + Number(price).toFixed(2);
+        }
+    }
+
+    // 库存状态
+    var stockEl = document.querySelector('.product-stock');
+    if (stockEl) {
+        var stock = parseInt(stockEl.getAttribute('data-stock'), 10);
+        if (isNaN(stock) || stock <= 0) {
+            stockEl.classList.add('stock-out');
+            stockEl.textContent = '暂时缺货';
+        } else {
+            stockEl.classList.add('stock-in');
+            stockEl.textContent = '现货充足（库存 ' + stock + '）';
+        }
+    }
+
+    // 品牌 / 货号为空时隐藏对应行与顶部徽标
+    function blank(v) { return (v || '').trim() === '' || v === 'null'; }
+    var brandBadge = document.querySelector('.brand-badge');
+    var brandRow = document.querySelector('[data-brand-row]');
+    if (brandBadge && blank(brandBadge.getAttribute('data-brand'))) brandBadge.style.display = 'none';
+    if (brandRow && blank(brandRow.getAttribute('data-brand-row'))) brandRow.parentNode.style.display = 'none';
+    var skuTop = document.querySelector('.sku-line');
+    var skuRow = document.querySelector('[data-sku-row]');
+    if (skuTop && blank(skuTop.textContent.replace('货号：', ''))) skuTop.style.display = 'none';
+    if (skuRow && blank(skuRow.getAttribute('data-sku-row'))) skuRow.parentNode.style.display = 'none';
+
+    // 简介为空隐藏区块
+    var descBlock = document.querySelector('[data-desc]');
+    if (descBlock && blank(descBlock.textContent)) descBlock.style.display = 'none';
+
+    // 详情正文 / 规格参数：仅当内部正文容器为空时才隐藏整个区块（标题不计入判空）
+    function hideSectionIfEmpty(blockSel, bodySel) {
+        var block = document.querySelector(blockSel);
+        if (!block) return;
+        var body = block.querySelector(bodySel);
+        if (body && blank(body.textContent.replace(/\s/g, ''))) block.style.display = 'none';
+    }
+    hideSectionIfEmpty('[data-content-block]', '.product-detail-content');
+    hideSectionIfEmpty('[data-specs-block]', '.specs-text');
+
+    // 相关产品：去掉当前产品自身；缺图占位；空价处理
+    var relatedWrap = document.getElementById('relatedProducts');
+    if (relatedWrap) {
+        var thisId = {var:id};
+        relatedWrap.querySelectorAll('.related-card').forEach(function (card) {
+            if (parseInt(card.getAttribute('data-card-id'), 10) === thisId) {
+                card.style.display = 'none';
+            }
+            var rp = card.querySelector('.related-price');
+            if (rp) {
+                var rpPrice = (rp.getAttribute('data-price') || '').trim();
+                if (blank(rpPrice)) {
+                    rp.textContent = '面议';
+                } else if (!isNaN(parseFloat(rpPrice))) {
+                    rp.innerHTML = '<span class="currency">¥</span>' + Number(rpPrice).toFixed(2);
+                }
+            }
+        });
+        // 全部隐藏后收起相关区块
+        var visible = relatedWrap.querySelectorAll('.related-card:not([style*="display: none"])');
+        if (visible.length === 0) relatedWrap.style.display = 'none';
+    }
+
+    // 相关产品缺图
+    window.relatedNoImage = function (img) {
+        var box = img.parentNode;
+        if (!box) return;
+        var ph = document.createElement('div');
+        ph.className = 'no-thumb';
+        ph.innerHTML = '&#128230;';
+        box.replaceChild(ph, img);
+    };
+
+    // 咨询询价：当前静态站未接入下单，给出联系入口提示
+    window.productInquiry = function () {
+        var bar = document.querySelector('.topbar-member');
+        alert('如需报价或咨询，请通过网站底部联系方式与我们联系，谢谢！');
+    };
+})();
+</script>
+<script src="/static/detail/detail.js"></script>
+</body>
+</html>

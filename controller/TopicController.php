@@ -24,9 +24,35 @@ class TopicController extends Controller
             ['name' => '专题', 'url' => topic_list_url()],
         ];
 
-        $this->display('topic_list', [
+        // 封面、SEO 与模板统一取自「专题列表页设置」（单个专题仍用该专题自己的封面与模板）
+        $tpImage  = trim((string)site_config('topic_list_image', ''));
+        $tpTitle  = trim((string)site_config('topic_list_seo_title', ''));
+        $tpDesc   = trim((string)site_config('topic_list_seo_description', ''));
+        $tpKeys   = trim((string)site_config('topic_list_seo_keywords', ''));
+        $tpSite   = (string)site_config('site_name', '本站');
+        $tpName   = '专题';
+        $tplName  = trim((string)site_config('topic_list_template', ''));
+        if ($tplName === '') { $tplName = 'topic_list'; }
+
+        $tpHero = '';
+        if ($tpImage !== '') {
+            $tpHero = '<div style="position:relative;max-height:320px;overflow:hidden;">'
+                . '<img src="' . e($tpImage) . '" alt="' . e($tpName) . '" style="display:block;width:100%;max-height:320px;object-fit:cover;">'
+                . '<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 20px;text-align:center;background:rgba(0,0,0,.35);">'
+                . '<h1 style="margin:0 0 8px;font-size:28px;color:#fff;">' . e($tpName) . '</h1>'
+                . ($tpDesc !== '' ? '<p style="margin:0;font-size:14px;color:#fff;opacity:.9;">' . e($tpDesc) . '</p>' : '')
+                . '</div></div>';
+        }
+        $tpMeta = '<title>' . e($tpTitle !== '' ? $tpTitle : $tpName . ' - ' . $tpSite) . '</title>'
+            . "\n" . '<meta name="keywords" content="' . e($tpKeys) . '">'
+            . "\n" . '<meta name="description" content="' . e($tpDesc) . '">';
+
+        $this->display($tplName, [
             'breadcrumb' => $breadcrumb,
             'breadcrumb_schema' => breadcrumb_schema($schemaItems),
+            'navCats' => $navCats,
+            'topic_list_hero' => $tpHero,
+            'page_meta' => $tpMeta,
         ]);
     }
 

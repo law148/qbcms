@@ -29,6 +29,15 @@ $roleId       = $formData['role_id'] ?? ($member['role_id'] ?? 0);
 $formAction = $isEdit
     ? admin_url('Member', 'edit', ['id' => $member['id'] ?? 0])
     : admin_url('Member', 'create');
+
+// 投稿栏目权限区块的显隐：跟随所选会员角色是否具备投稿（contribution）权限
+$roleHasContribution = [];
+foreach ((isset($roles) && is_array($roles)) ? $roles : [] as $roleRow) {
+    $rolePerms = \model\MemberRoleModel::parsePermissions($roleRow['permissions'] ?? '');
+    $roleHasContribution[(int)$roleRow['id']] = in_array('*', $rolePerms, true)
+        || in_array('contribution', $rolePerms, true);
+}
+$contribBlockVisible = !empty($roleHasContribution[(int)$roleId]);
 ?>
 
 <?php if (!empty($error)): ?>
@@ -185,8 +194,8 @@ $formAction = $isEdit
         </div>
     </div>
 
-    <!-- ===== 投稿栏目权限 ===== -->
-    <div class="panel">
+    <!-- ===== 投稿栏目权限（所选角色不具备投稿权限时隐藏；隐藏只改显示，控件仍会提交） ===== -->
+    <div class="panel" id="contribCatsPanel"<?php echo $contribBlockVisible ? '' : ' style="display:none;"'; ?>>
         <div class="panel-body">
             <h3 class="section-title">投稿栏目权限</h3>
             <p class="section-desc">勾选该会员可以投稿的栏目（不勾选则无法投稿）</p>
@@ -233,6 +242,21 @@ $formAction = $isEdit
         };
         reader.readAsDataURL(file);
     });
+})();
+</script>
+
+<script>
+// ===== 投稿栏目权限区块：随所选会员角色即时显隐 =====
+(function () {
+    var roleSel = document.querySelector('select[name="role_id"]');
+    var panel = document.getElementById('contribCatsPanel');
+    if (!roleSel || !panel) { return; }
+    var map = <?php echo json_encode($roleHasContribution, JSON_UNESCAPED_UNICODE); ?>;
+    function sync() {
+        panel.style.display = map[String(roleSel.value)] ? '' : 'none';
+    }
+    roleSel.addEventListener('change', sync);
+    sync();
 })();
 </script>
 

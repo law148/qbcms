@@ -3,9 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>{qbcms:site_name}</title>
-<meta name="keywords" content="{qbcms:site_keywords}">
-<meta name="description" content="{qbcms:site_description}">
+{raw:guestbook_meta}
 <link rel="sitemap" type="application/xml" href="/index.php?c=Sitemap">
 <link rel="canonical" href="{qbcms:page_url}">
 {raw:breadcrumb_schema}
@@ -14,6 +12,9 @@
 <body>
 
 {include:header.html}
+
+<!-- ===== 栏目头图（取留言栏目的封面图，无图时不输出，换图在后台改栏目图片） ===== -->
+{raw:guestbook_hero}
 
 <!-- ===== 面包屑导航 ===== -->
 <div class="breadcrumb-wrap">
@@ -66,6 +67,9 @@
                 <div class="section-header">
                     <h2>发表留言</h2>
                 </div>
+                {if $guestbook_form_blocked}
+                <div class="guestbook-login-tip" style="padding:16px;background:#fffbe6;border:1px solid #ffe58f;border-radius:4px;color:#8a6d3b;font-size:14px;">留言板当前仅限登录会员留言，请先 <a href="/member/login">登录</a>后发表。</div>
+                {else}
                 {qbcms:guestbook_form}
                 <form method="post" action="[field:action]" class="guestbook-form">
                     <!-- 分类选择（无分类时自动输出空，不破坏布局） -->
@@ -91,6 +95,7 @@
                     [field:submit_button]
                 </form>
                 {/qbcms:guestbook_form}
+                {/if}
             </div>
             <!-- 旧模板兼容：{raw:form_html} 仍可用，字段预渲染逻辑已保留 -->
         </div>

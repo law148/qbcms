@@ -24,7 +24,8 @@ use qbcms\Core\Database;
  * 9. 标签云：{qbcms:tagcloud num="30"}...{/qbcms:tagcloud}
  * 10. 专题列表：{qbcms:topiclist num="50"}...{/qbcms:topiclist}
  * 11. 自定义标签：View::registerTag('name', $callback) 注册后可用
- *     {qbcms:name attr="val"}...{/qbcms:name}，回调签名 function($content, $attrs, $data)
+ *     {qbcms:name attr="val"}...{/qbcms:name}，或自闭合 {qbcms:name attr="val"}
+ *     回调签名 function($content, $attrs, $data)
  * 12. 条件分支：{if $var}...{elseif $var2}...{else}...{/if}
  * 13. 循环：{foreach $list as $item}...[field:name] [field:_n]...{/foreach}
  *
@@ -35,6 +36,14 @@ use qbcms\Core\Database;
  */
 class View
 {
+    /**
+     * 轮播数据缓存结构盐。
+     * 参与 cache/slider 缓存键计算：当轮播缓存的数据结构或链接生成方式发生变化时，
+     * 递增该值即可让历史缓存（cache/slider/*.json）自动失效，
+     * 避免"升级后旧缓存未被清理、1 小时内仍显示旧链接"的问题。
+     */
+    const SLIDER_CACHE_SCHEMA = 'v2';
+
     private $templateDir;
     private $templateName;
     private $currentData = [];
@@ -107,6 +116,27 @@ class View
         unset(self::$pluginTagMeta[$name]);
     }
 
+    /** 官网版标记：为 false 时，标签手册/生成器不展示标注 official_only 的官网专有标签 */
+    protected static $officialEdition = false;
+
+    /**
+     * 标记当前运行的是否为官网版
+     *
+     * 由后台入口按「官网统计模块是否存在」判定后调用（标准版不含该模块）。
+     * @param bool $enabled
+     */
+    public static function setOfficialEdition($enabled) {
+        self::$officialEdition = (bool)$enabled;
+    }
+
+    /**
+     * 当前是否为官网版（默认 false，供标签手册等按需判断）
+     * @return bool
+     */
+    public static function isOfficialEdition() {
+        return self::$officialEdition;
+    }
+
     /**
      * 内置标签元数据注册表（L1 标签手册数据源）
      * 结构与模板引擎实际解析逻辑一一对应；新增内置标签时在此登记即可自动同步到后台手册
@@ -120,13 +150,14 @@ class View
                 'category'    => '文章',
                 'description' => '文章列表标签，按栏目/专题筛选并输出文章条目，支持分页。最常用的内容标签。',
                 'params' => [
-                    ['name' => 'cid', 'default' => '0', 'desc' => '栏目ID，0=全部；auto=自动取当前栏目（含子栏目）'],
+                    ['name' => 'cid', 'default' => '0', 'desc' => '栏目ID，0=全部；auto=自动取当前栏目（含子栏目）；支持逗号分隔多栏目如 1,2,3（各栏目均含子栏目，合计输出）'],
                     ['name' => 'tid', 'default' => '0', 'desc' => '专题ID，0=全部；auto=自动取当前专题'],
                     ['name' => 'num', 'default' => '10', 'desc' => '输出条数'],
                     ['name' => 'type', 'default' => '0', 'desc' => '文章类型，0=全部'],
                     ['name' => 'by', 'default' => 'time', 'desc' => '排序字段：time=发布时间 hits=点击量 id=ID order=排序值'],
                     ['name' => 'order', 'default' => 'desc', 'desc' => '排序方向：desc=倒序 asc=正序'],
-                    ['name' => 'page', 'default' => '', 'desc' => '设为 true 启用分页，配合 {var:pagination} 输出分页栏'],
+                    ['name' => 'page', 'default' => '', 'desc' => '设为 true 启用分页，配合 {var:pagination} 输出分页栏；多栏目聚合列表以当前页面地址为分页基准'],
+                    ['name' => 'thumb', 'default' => '', 'desc' => '封面图筛选：1=只输出有封面图的，0=只输出无封面图的，留空=不过滤。在 SQL 层过滤，分页总数按筛选后统计'],
                 ],
                 'fields' => ['title', 'url', 'time', 'datetime', 'description', 'thumb', 'thumb_img', 'hits', 'author', 'source', 'keywords', 'id'],
                 'example' => '{qbcms:arclist cid="1" num="10" by="time" order="desc"}' . "\n" .
@@ -145,6 +176,38 @@ class View
                              '    <h1>[field:title]</h1>' . "\n" .
                              '    <div>[field:content]</div>' . "\n" .
                              '{/qbcms:article}',
+            ],
+            'contentlist' => [
+                'model'       => 'content',
+                'category'    => '动态内容',
+                'description' => '自定义内容模型列表标签，按「模型 + 栏目」输出内容条目。栏目可用 cid 指定；具体某个自定义模型栏目的现成代码见手册顶部「自定义模型栏目的调用代码」。',
+                'params' => [
+                    ['name' => 'name', 'default' => '', 'desc' => '内容模型标识（必填），如 product、job；auto=自动取当前页面模型'],
+                    ['name' => 'cid', 'default' => '', 'desc' => '栏目ID：留空=不限栏目（跟随当前页面栏目，保持既有行为）；填数字=只输出该栏目（含子栏目）；支持逗号分隔多栏目；auto=自动取当前栏目'],
+                    ['name' => 'num', 'default' => '10', 'desc' => '输出条数（上限 100）'],
+                    ['name' => 'keyword', 'default' => '', 'desc' => '关键词过滤，按该模型的可搜索字段匹配；auto=取当前搜索词'],
+                    ['name' => 'by', 'default' => 'order', 'desc' => '排序字段：order=排序值 time=创建时间 update=更新时间 id=ID；模型启用的置顶/推荐能力也可作为排序别名'],
+                    ['name' => 'order', 'default' => 'desc', 'desc' => '排序方向：desc=倒序 asc=正序'],
+                    ['name' => 'thumb', 'default' => '', 'desc' => '封面图筛选：1=只输出有图的，0=只输出无图的，留空=不过滤；图片列按该模型的图片类型字段判定'],
+                ],
+                'fields' => ['title', 'url', 'time', 'datetime', 'model_name', 'id'],
+                'example' => '{qbcms:contentlist name="product" cid="4" num="10"}' . "\n" .
+                             '    <li><a href="[field:url]">[field:title]</a> <span>[field:time]</span></li>' . "\n" .
+                             '{/qbcms:contentlist}',
+            ],
+            'content' => [
+                'model'       => 'content',
+                'category'    => '动态内容',
+                'description' => '获取单条自定义模型内容的全部字段，一般用于该模型的详情页。',
+                'params' => [
+                    ['name' => 'name', 'default' => '', 'desc' => '内容模型标识（必填），如 product、job；auto=自动取当前页面模型'],
+                    ['name' => 'id', 'default' => '', 'desc' => '内容ID（必填）；auto=自动取当前页面内容ID'],
+                ],
+                'fields' => ['title', 'url', 'time', 'datetime', 'model_name', 'id'],
+                'example' => '{qbcms:content name="product" id="1"}' . "\n" .
+                             '    <h1>[field:title]</h1>' . "\n" .
+                             '    <div>[field:content]</div>' . "\n" .
+                             '{/qbcms:content}',
             ],
             'catlist' => [
                 'model'       => 'category',
@@ -435,6 +498,13 @@ class View
             }
         }
 
+        // 官网专有标签（如 market）不进标签手册、标签查询与生成器（标准版与官网版一致）
+        foreach ($registry as $tagName => $tagMeta) {
+            if (!empty($tagMeta['official_only'])) {
+                unset($registry[$tagName]);
+            }
+        }
+
         return $registry;
     }
 
@@ -446,27 +516,38 @@ class View
     }
 
     /**
-     * 渲染模板
+* 渲染模板
      * @param string $template 模板文件名（不含后缀，如 index、list、article）
      * @param array $data 传递的变量
      * @return string 渲染后的 HTML
+     *
+     * 查找链：当前主题 → 会员公共模板（member/*）→ 插件自带模板 → default 主题兜底
      */
     public function render($template, $data = []) {
         // 支持子目录路径：如 'member/login' → template/default/member/login.html
         // 同时向后兼容旧式下划线命名：如 'member_login' → template/default/member_login.html
-        // 会员模板公共化：查找链 = 当前主题 member/ → MEMBER_TEMPLATE_PATH 公共目录 → 旧 default 主题 member/
+        // 插件模板：'album/album_index' 或显式 '@album/album_index' → app/plugins/album/templates/album_index.html
         $lookupPaths = [];
 
-        // 1. 当前主题（支持子目录与旧式下划线两种命名）
-        $lookupPaths[] = $this->templateDir . '/' . $this->templateName . '/' . $template . '.html';
-        $lookupPaths[] = $this->templateDir . '/' . $this->templateName . '/' . str_replace('/', '_', $template) . '.html';
+        // 1. 当前主题 → 父主题链（theme.json 的 parent，最多 6 层，防循环）→ default
+        foreach ($this->themeChain() as $themeName) {
+            $lookupPaths[] = $this->templateDir . '/' . $themeName . '/' . $template . '.html';
+            $lookupPaths[] = $this->templateDir . '/' . $themeName . '/' . str_replace('/', '_', $template) . '.html';
+        }
 
         // 2. 会员模板公共目录（static/member，去掉 member/ 前缀），仅限 member/* 模板
         if (strpos($template, 'member/') === 0 && defined('MEMBER_TEMPLATE_PATH')) {
             $lookupPaths[] = MEMBER_TEMPLATE_PATH . '/' . substr($template, strlen('member/')) . '.html';
         }
 
-        // 3. 旧 default 主题（子目录 + 下划线命名，向后兼容）
+// 3. 插件自带模板（仅当该插件确实自带 templates/ 目录时介入）
+        //    顺序在主题之后、default 兜底之前：主题可用同名文件覆盖插件模板，
+        //    插件未提供时仍回落到 default 主题，插件卸载后不留残留。
+        foreach ($this->pluginTemplatePaths($template) as $pluginTemplatePath) {
+            $lookupPaths[] = $pluginTemplatePath;
+        }
+
+        // 4. 旧 default 主题（子目录 + 下划线命名，向后兼容）
         $lookupPaths[] = $this->templateDir . '/default/' . $template . '.html';
         $lookupPaths[] = $this->templateDir . '/default/' . str_replace('/', '_', $template) . '.html';
 
@@ -485,8 +566,38 @@ class View
         if (!isset($data['member_links'])) {
             $data['member_links'] = $this->renderMemberLinks();
         }
-        if (!isset($data['nav_search_form'])) {
+if (!isset($data['nav_search_form'])) {
             $data['nav_search_form'] = $this->renderNavSearchForm();
+        }
+        // 当前主题主样式表 URL（供插件自带模板渲染主题样式，避免写死 default 主题）
+        if (!isset($data['theme_css'])) {
+            $data['theme_css'] = $this->resolveThemeCssUrl();
+        }
+
+        // 页面级 SEO 片段（供 head.html 的 {raw:page_meta}）
+        // 控制器未提供时回退站点默认；功能页面（专题列表 / 标签云 / 留言板 / 友链）由各自设置页提供。
+        if (!isset($data['page_meta'])) {
+            $pmSiteName = (string)site_config('site_name', '本站');
+            $pmKeys     = (string)site_config('site_keywords', '');
+            $pmDesc     = (string)site_config('site_description', '');
+            $data['page_meta'] = '<title>' . e($pmSiteName) . '</title>'
+                . "\n" . '<meta name="keywords" content="' . e($pmKeys) . '">'
+                . "\n" . '<meta name="description" content="' . e($pmDesc) . '">';
+        }
+
+        // 主题配置项：注入 theme_settings 数组，并逐项展开为 theme_{key} 标量变量（模板用 {var:theme_xxx}）
+        if (!isset($data['theme_settings'])) {
+            try {
+                $themeSettings = \qbcms\Core\ThemeManager::currentSettings();
+            } catch (\Throwable $e) {
+                $themeSettings = [];
+            }
+            $data['theme_settings'] = $themeSettings;
+            foreach ($themeSettings as $sk => $sv) {
+                if (is_scalar($sv)) {
+                    $data['theme_' . $sk] = (string)$sv;
+                }
+            }
         }
 
         // 静态生成模式标志（供模板判断是否留空动态区域）
@@ -540,11 +651,127 @@ class View
         // 6. 处理传递的变量 {var:xxx} 或 {var:array.field}
         $html = $this->parseVars($html, $data);
 
-        if ($useCache && $cacheKey !== '') {
+if ($useCache && $cacheKey !== '') {
             $this->cacheOutput($cacheKey, $html);
         }
 
         return $html;
+    }
+
+    /**
+     * 解析插件自带模板的候选路径
+     *
+     * 两种写法：
+     *   1. 约定写法  album/album_index  → 首段命中「已自带 templates/ 目录的插件」时生效
+     *   2. 显式写法  @album/album_index → 强制按插件模板解析（不要求插件目录已存在，
+     *      以便插件尚未安装时也能定位到预期的模板位置）
+     * 文件名同时兼容子目录写法（templates/album/album_index.html）与下划线写法
+     * （templates/album_index.html），插件内部可自由组织。
+     *
+     * @param string $template 模板名
+     * @return array 候选绝对路径（不存在时不产出，交由查找链继续回落）
+     */
+    private function pluginTemplatePaths($template) {
+        $paths = [];
+        $pluginsRoot = (defined('APP_PATH') ? APP_PATH : dirname(__DIR__, 2) . '/app') . '/plugins';
+
+        $explicit = false;
+        $name = (string)$template;
+        if (strpos($name, '@') === 0) {
+            $explicit = true;
+            $name = substr($name, 1);
+        }
+
+        $slash  = strpos($name, '/');
+        $plugin = $slash === false ? $name : substr($name, 0, $slash);
+        $rest   = $slash === false ? '' : substr($name, $slash + 1);
+
+        // 插件名与剩余路径只允许安全字符，避免路径穿越
+        if ($plugin === '' || !preg_match('/^[A-Za-z0-9_-]+$/', $plugin)) {
+            return $paths;
+        }
+        if ($rest !== '' && (strpos($rest, '..') !== false || strpos($rest, '\\') !== false)) {
+            return $paths;
+        }
+
+        $dir = $pluginsRoot . '/' . $plugin . '/templates';
+        // 约定写法仅在插件确实自带模板目录时介入，避免影响普通主题子目录模板
+        if (!$explicit && !is_dir($dir)) {
+            return $paths;
+        }
+
+        if ($rest === '') {
+            $rest = 'index';
+        }
+
+        $paths[] = $dir . '/' . $rest . '.html';
+        $paths[] = $dir . '/' . str_replace('/', '_', $rest) . '.html';
+        // 兼容「插件名_模板名」整体下划线命名直接平铺在 templates/ 下
+        $paths[] = $dir . '/' . str_replace('/', '_', $name) . '.html';
+
+        return array_values(array_unique($paths));
+    }
+
+    /**
+     * 解析当前主题主样式表的 URL
+     *
+     * 兼容内置主题的两种资源布局：/css/style.css（default、enterprise）
+     * 与 /assets/css/style.css（official）；主题未提供时回落到 default 主题样式。
+     * 供插件自带模板引用，避免插件模板写死某一主题。
+     *
+     * @return string 样式表 URL（以 / 开头）
+     */
+    private function resolveThemeCssUrl() {
+        $candidates = ['css/style.css', 'assets/css/style.css', 'style.css'];
+        foreach ($this->themeChain() as $themeName) {
+            foreach ($candidates as $rel) {
+                if (file_exists($this->templateDir . '/' . $themeName . '/' . $rel)) {
+                    $url = '/template/' . $themeName . '/' . $rel;
+                    // 带主题版本号：主题升级后浏览器能取到新样式，避免旧 CSS 缓存导致布局错乱
+                    $manifest = $this->templateDir . '/' . $themeName . '/theme.json';
+                    if (is_file($manifest)) {
+                        $meta = json_decode((string)@file_get_contents($manifest), true);
+                        $version = is_array($meta) && !empty($meta['version']) ? (string)$meta['version'] : '';
+                        if ($version !== '' && preg_match('/^[0-9A-Za-z._-]+$/', $version)) {
+                            $url .= '?v=' . rawurlencode($version);
+                        }
+                    }
+                    return $url;
+                }
+            }
+        }
+        return '/template/default/css/style.css';
+    }
+
+    /**
+     * 主题回退链：当前主题 → 父主题（theme.json parent）→ … → default
+     *
+     * 父主题仅用于「当前主题缺少同名模板/资源时回退」，不改变主题切换与样式归属判断。
+     *
+     * @return string[]
+     */
+    private function themeChain()
+    {
+        $chain = [];
+        $seen = [];
+        $name = $this->templateName !== '' ? $this->templateName : 'default';
+        while ($name !== '' && !isset($seen[$name]) && count($chain) < 6) {
+            if (!preg_match('/^[A-Za-z0-9_-]+$/', $name)) {
+                break;
+            }
+            $chain[] = $name;
+            $seen[$name] = true;
+            $file = $this->templateDir . '/' . $name . '/theme.json';
+            if (!is_file($file)) {
+                break;
+            }
+            $meta = json_decode((string)@file_get_contents($file), true);
+            $name = (is_array($meta) && !empty($meta['parent'])) ? (string)$meta['parent'] : '';
+        }
+        if (!in_array('default', $chain, true)) {
+            $chain[] = 'default';
+        }
+        return $chain;
     }
 
     /**
@@ -556,14 +783,19 @@ class View
         $depth = 0;
         while (preg_match($pattern, $html) && $depth < 3) {
             $html = preg_replace_callback($pattern, function ($matches) {
-                $filename = trim($matches[1]);
-                // 先在当前主题根目录查找
-                $file = $this->templateDir . '/' . $this->templateName . '/' . $filename;
-                if (!file_exists($file)) {
-                    // 回退到 default 主题根目录
-                    $file = $this->templateDir . '/default/' . $filename;
+                $filename = $this->normalizeIncludeName($matches[1]);
+                if ($filename === '') {
+                    return '';
                 }
-                if (file_exists($file)) {
+                // 按「当前主题 → 父主题链 → default」逐级查找
+                $file = null;
+                foreach ($this->themeChain() as $themeName) {
+                    $file = $this->resolveIncludeFile($this->templateDir . '/' . $themeName . '/' . $filename);
+                    if ($file !== null) {
+                        break;
+                    }
+                }
+                if ($file !== null) {
                     return file_get_contents($file);
                 }
                 return '';
@@ -574,9 +806,51 @@ class View
     }
 
     /**
-     * 处理块标签
-     * 匹配 {qbcms:tagname attr="val" attr2="val2"}...content...{/qbcms:tagname}
+     * 规范化 {include:} 文件名：只接受相对路径，禁止绝对路径、上级目录（..）、
+     * 反斜杠与空字节，避免模板 include 被用于路径穿越读取任意文件。
+     *
+     * @param string $raw 原始文件名
+     * @return string 合法文件名；不合法返回空串
      */
+    private function normalizeIncludeName($raw) {
+        $name = trim((string)$raw);
+        if ($name === '' || strpos($name, "\0") !== false) {
+            return '';
+        }
+        // 统一分隔符并折叠开头的 ./ 前缀
+        $name = str_replace('\\', '/', $name);
+        while (strpos($name, './') === 0) {
+            $name = substr($name, 2);
+        }
+        if ($name === '' || $name[0] === '/' || preg_match('#(^|/)\.\.(/|$)#', $name)) {
+            return '';
+        }
+        return $name;
+    }
+
+    /**
+     * 解析 include 目标文件，并确保命中文件真实落在模板根目录内（防穿越）。
+     *
+     * @param string $path 候选绝对路径
+     * @return string|null 命中的绝对路径；不存在或越界返回 null
+     */
+    private function resolveIncludeFile($path) {
+        if (!is_file($path)) {
+            return null;
+        }
+        $real = realpath($path);
+        $root = realpath($this->templateDir);
+        if ($real === false || $root === false) {
+            return null;
+        }
+        $rootNorm = rtrim(str_replace('\\', '/', $root), '/');
+        $realNorm = str_replace('\\', '/', $real);
+        if ($realNorm !== $rootNorm && strpos($realNorm, $rootNorm . '/') !== 0) {
+            return null;
+        }
+        return $real;
+    }
+
     /**
      * 保护 {qbcms:} 块标签内部内容，替换为不可匹配占位符
      * 供 render() 在顶层 parseIf/parseForeach 之前调用，避免块内部
@@ -671,6 +945,18 @@ class View
         // 自闭合自定义标签 {qbcms:custom name="xxx"}（无标签体，循环体从数据库配置读取）
         $html = $this->parseCustomSelfClosing($html, $data);
 
+        // 自闭合自定义标签 {qbcms:name}（无标签体）：仅对 registerTag() 注册过的标签生效，
+        // 使自定义标签同时支持块级 {qbcms:name}...{/qbcms:name} 与自闭合两种写法；
+        // 未注册的标签（含 {qbcms:site_xxx} 站点变量）原样保留，交由后续解析器处理
+        $html = preg_replace_callback('/\{qbcms:(\w+)(\s[^}]*)?\}/', function ($matches) use ($data) {
+            $tag = $matches[1];
+            if (!isset(self::$customTags[$tag])) {
+                return $matches[0];
+            }
+            $attrs = $this->parseAttrs(isset($matches[2]) ? $matches[2] : '');
+            return call_user_func(self::$customTags[$tag], '', $attrs, $data);
+        }, $html);
+
         return $html;
     }
 
@@ -754,6 +1040,9 @@ class View
                 break;
             case 'topic':
                 $result = $this->parseTopiclist($loopTpl, $dsAttrs);
+                break;
+            case 'content':
+                $result = \qbcms\Core\DynamicContentTag::list($loopTpl, $dsAttrs, $data);
                 break;
             default:
                 return '';
@@ -869,7 +1158,7 @@ class View
                     $items = '';
                     foreach ($children as $child) {
                         $childName = e($child['name']);
-                        $childUrl  = e(list_url($child));
+                        $childUrl  = e($child['url']);
                         $items .= '<li><a href="' . $childUrl . '">' . $childName . '</a></li>';
                     }
                     $childrenHtml = '<ul class="dropdown-menu">' . $items . '</ul>';
@@ -889,11 +1178,11 @@ class View
 
     /**
      * 解析文章列表标签 {qbcms:arclist}
-     * 属性：cid(栏目ID, auto=当前栏目) tid(专题ID, auto=当前专题) num(条数)
+     * 属性：cid(栏目ID，支持 "1,2,3" 多栏目逗号分隔；auto=当前栏目) tid(专题ID, auto=当前专题) num(条数)
      *       type(类型) order(排序) by(排序字段) page(true=分页)
      */
     private function parseArclist($content, $attrs, $data = []) {
-        $cid = isset($attrs['cid']) ? $attrs['cid'] : '0';
+        $cidRaw = isset($attrs['cid']) ? trim((string)$attrs['cid']) : '0';
         $tid = isset($attrs['tid']) ? $attrs['tid'] : '0';
         $num = isset($attrs['num']) ? (int)$attrs['num'] : 10;
         $type = isset($attrs['type']) ? (int)$attrs['type'] : 0;
@@ -902,10 +1191,23 @@ class View
         $pageEnabled = isset($attrs['page']) && $attrs['page'] === 'true';
 
         // 支持 cid="auto" 从控制器传递的数据中获取当前栏目 ID
-        if ($cid === 'auto') {
-            $cid = isset($data['category']['id']) ? (int)$data['category']['id'] : 0;
-        } else {
-            $cid = (int)$cid;
+        if ($cidRaw === 'auto') {
+            $cidRaw = isset($data['category']['id']) ? (string)(int)$data['category']['id'] : '0';
+        }
+
+        // 解析栏目 ID 列表：支持逗号分隔多栏目（如 cid="1,2,3"）
+        // 逐项转正整数（非数字/非正片段自动丢弃）、去重并限制上限（默认 50），
+        // 避免构造出超长 IN 条件或触发过多子栏目递归查询；每个元素都以占位符入参，无注入面。
+        $cidList = [];
+        foreach (explode(',', $cidRaw) as $one) {
+            $one = (int)trim($one);
+            if ($one > 0) {
+                $cidList[] = $one;
+            }
+        }
+        $cidList = array_values(array_unique($cidList));
+        if (count($cidList) > 50) {
+            $cidList = array_slice($cidList, 0, 50);
         }
 
         // 支持 tid="auto" 从控制器传递的数据中获取当前专题 ID
@@ -923,14 +1225,28 @@ class View
         $where = 'status = 1';
         $params = [];
 
-        if ($cid > 0) {
+        if ($cidList) {
+            // 多栏目：逐个展开子栏目后合并去重（与单栏目 cid 的“含子栏目”语义保持一致）。
+            // 所有 id 均为 int，最终以 ? 占位符入参，不存在字符串插值。
             $catModel = new \model\CategoryModel();
-            $childIds = $catModel->getChildIds($cid);
-            $ids = array_merge([$cid], $childIds);
+            $ids = [];
+            foreach ($cidList as $one) {
+                $ids[] = $one;
+                foreach ($catModel->getChildIds($one) as $child) {
+                    $ids[] = (int)$child;
+                }
+            }
+            $ids = array_values(array_unique($ids));
             $placeholders = implode(',', array_fill(0, count($ids), '?'));
             $where .= " AND category_id IN ({$placeholders})";
             $params = $ids;
         }
+
+        // 隐藏/停用栏目的内容一律不输出（含显式指定 cid 的场景）。
+        // A 方案口径：后台仍可维护，前台列表/详情/标签统一不可访问，避免"首页露出、点开 404"。
+        $where .= ' AND (category_id IS NULL OR category_id = 0 OR category_id IN ('
+            . 'SELECT id FROM ' . DB_PREFIX . 'categories'
+            . ' WHERE status = 1 AND (is_visible IS NULL OR is_visible = 1)))';
 
         if ($tid > 0) {
             $where .= " AND topic_id = ?";
@@ -947,6 +1263,22 @@ class View
             $where .= " AND member_only = 0";
         }
 
+        // 封面图筛选：thumb="1" 只取有封面图，thumb="0" 只取无封面图，不传/留空=不过滤。
+        // 与 {qbcms:contentlist} 的 thumb 口径保持一致：必须在 SQL 层过滤，
+        // 否则会先按 num 截断再渲染，导致条数不足、分页总数（$countSql 复用 $where）失真。
+        // thumb 为 articles 内置列，仅按固定值分支追加常量条件，无注入面。
+        $thumbFilter = isset($attrs['thumb']) ? strtolower(trim((string)$attrs['thumb'])) : '';
+        if ($thumbFilter === 'yes' || $thumbFilter === 'true') {
+            $thumbFilter = '1';
+        } elseif ($thumbFilter === 'no' || $thumbFilter === 'false') {
+            $thumbFilter = '0';
+        }
+        if ($thumbFilter === '1') {
+            $where .= " AND thumb IS NOT NULL AND TRIM(thumb) <> ''";
+        } elseif ($thumbFilter === '0') {
+            $where .= " AND (thumb IS NULL OR TRIM(thumb) = '')";
+        }
+
         $db = Database::getInstance();
 
         // 分页处理
@@ -959,7 +1291,7 @@ class View
             $total = (int)$db->fetchColumn($countSql, $params);
             $totalPages = $total > 0 ? (int)ceil($total / $num) : 1;
 
-            $this->paginationHtml = $this->generatePagination($currentPage, $totalPages, $cid, $tid);
+            $this->paginationHtml = $this->generatePagination($currentPage, $totalPages, $cidList, $tid);
         }
 
         $sql = "SELECT * FROM " . DB_PREFIX . "articles WHERE {$where} ORDER BY is_top DESC, {$byField} {$orderDir}";
@@ -982,19 +1314,19 @@ class View
 
     /**
      * 生成分页 HTML
-     * @param int $current 当前页
-     * @param int $total   总页数
-     * @param int $cid     栏目 ID（>0 时使用栏目分页链接）
-     * @param int $tid     专题 ID（>0 时使用专题分页链接）
+     * @param int   $current 当前页
+     * @param int   $total   总页数
+     * @param array $cidList 栏目 ID 列表（空=不限栏目；1 个=单栏目地址；多栏目=以当前页面地址为分页基准）
+     * @param int   $tid     专题 ID（>0 时使用专题分页链接）
      */
-    private function generatePagination($current, $total, $cid = 0, $tid = 0) {
+    private function generatePagination($current, $total, $cidList = [], $tid = 0) {
         if ($total <= 1) return '';
 
         $html = '';
         // 上一页
         if ($current > 1) {
-            $url = $this->pageUrl($current - 1, $cid, $tid);
-            $html .= '<a href="' . $url . '">&laquo; 上一页</a>';
+            $url = $this->pageUrl($current - 1, $cidList, $tid);
+            $html .= '<a href="' . htmlspecialchars($url, ENT_QUOTES, 'UTF-8') . '">&laquo; 上一页</a>';
         } else {
             $html .= '<span class="disabled">&laquo; 上一页</span>';
         }
@@ -1008,15 +1340,15 @@ class View
             if ($i == $current) {
                 $html .= '<span class="current">' . $i . '</span>';
             } else {
-                $url = $this->pageUrl($i, $cid, $tid);
-                $html .= '<a href="' . $url . '">' . $i . '</a>';
+                $url = $this->pageUrl($i, $cidList, $tid);
+                $html .= '<a href="' . htmlspecialchars($url, ENT_QUOTES, 'UTF-8') . '">' . $i . '</a>';
             }
         }
 
         // 下一页
         if ($current < $total) {
-            $url = $this->pageUrl($current + 1, $cid, $tid);
-            $html .= '<a href="' . $url . '">下一页 &raquo;</a>';
+            $url = $this->pageUrl($current + 1, $cidList, $tid);
+            $html .= '<a href="' . htmlspecialchars($url, ENT_QUOTES, 'UTF-8') . '">下一页 &raquo;</a>';
         } else {
             $html .= '<span class="disabled">下一页 &raquo;</span>';
         }
@@ -1027,16 +1359,25 @@ class View
     /**
      * 生成分页单页链接
      * - 首页第 1 页输出纯净地址（不带 page=1），第 2 页起带 page
-     * - 栏目页第 1 页输出栏目地址，之后 /list-N.html?page=M
+     * - 单栏目第 1 页输出栏目地址，之后 /list-N.html?page=M
+     * - 多栏目（cid="1,2,3"）无唯一栏目地址，以当前页面地址为分页基准，仅替换其中的 page 参数
      * - 专题页同理基于专题地址拼接
      */
-    private function pageUrl($page, $cid = 0, $tid = 0) {
+    private function pageUrl($page, $cidList = [], $tid = 0) {
+        // 兼容历史调用：允许直接传入 int 形式的单个 cid
+        if (!is_array($cidList)) {
+            $cidList = (int)$cidList > 0 ? [(int)$cidList] : [];
+        }
         if ($tid > 0) {
             $base = topic_url($tid);
             return $page <= 1 ? $base : $base . '?page=' . $page;
         }
-        if ($cid > 0) {
-            $base = list_url($cid);
+        if (count($cidList) > 1) {
+            // 多栏目聚合列表：保留当前 URL 的路径与其它参数，仅改写 page
+            return $this->currentUrlWithPage($page);
+        }
+        if (count($cidList) === 1) {
+            $base = list_url($cidList[0]);
             return $page <= 1 ? $base : $base . '?page=' . $page;
         }
         // 首页：第 1 页纯净地址
@@ -1044,6 +1385,38 @@ class View
             return url('Home', 'index', []);
         }
         return url('Home', 'index', ['page' => $page]);
+    }
+
+    /**
+     * 基于当前页面地址生成指定页的链接（多栏目聚合列表分页用）
+     * 处理：去掉伪静态 /page-N/ 段、去掉查询串中的 page 参数后重新拼接。
+     * 返回值为原始 URL，输出到 href 前由调用方 htmlspecialchars 转义。
+     */
+    private function currentUrlWithPage($page) {
+        $uri = isset($_SERVER['REQUEST_URI']) ? (string)$_SERVER['REQUEST_URI'] : '/';
+        // 拆出 path 与 query
+        $pos = strpos($uri, '?');
+        $path = $pos === false ? $uri : substr($uri, 0, $pos);
+        $query = $pos === false ? '' : substr($uri, $pos + 1);
+
+        // 去掉伪静态 /page-N/ 段（可能出现在中间或结尾）
+        $path = preg_replace('#/page-\d+/?$#', '/', $path);
+        if ($path === '' ) {
+            $path = '/';
+        }
+
+        // 解析并移除 page 参数
+        $params = [];
+        if ($query !== '') {
+            parse_str($query, $params);
+        }
+        unset($params['page']);
+        if ($page > 1) {
+            $params['page'] = (int)$page;
+        }
+
+        $qs = http_build_query($params);
+        return $qs === '' ? $path : $path . '?' . $qs;
     }
 
     /**
@@ -1080,20 +1453,21 @@ class View
 
     /**
      * 解析轮播图标签 {qbcms:slider}
-     * 属性：name(轮播名称，优先) 或 id(轮播ID)
-     * 数据 1 小时缓存到 cache/slider/{md5(name)}.json 或 cache/slider/id_{id}.json
+* 属性：name(轮播名称，优先) 或 id(轮播ID)
+     * 数据 1 小时缓存到 cache/slider/{md5(schema+name)}.json 或 cache/slider/id_{id}_{schema}.json
+     * （schema 为 SLIDER_CACHE_SCHEMA，变更时历史缓存自动失效）
      */
     private function parseSlider($content, $attrs) {
         $model = new \model\SliderModel();
 
         if (!empty($attrs['name'])) {
-            $cacheKey = md5($attrs['name']);
+            $cacheKey = md5(self::SLIDER_CACHE_SCHEMA . '|' . $attrs['name']);
             $slider = $this->getSliderCache($cacheKey, function () use ($model, $attrs) {
                 return $model->getPublicSlider($attrs['name']);
             });
         } elseif (!empty($attrs['id'])) {
             $id = (int)$attrs['id'];
-            $cacheKey = 'id_' . $id;
+            $cacheKey = 'id_' . $id . '_' . self::SLIDER_CACHE_SCHEMA;
             $slider = $this->getSliderCache($cacheKey, function () use ($model, $id) {
                 return $this->loadSliderById($model, $id);
             });
@@ -1342,7 +1716,8 @@ class View
      */
     private function formatCategory($cat) {
         $row = $cat;
-        $row['url'] = list_url($cat);
+        // 按栏目绑定的内容模型生成链接（article/未绑定 -> 栏目别名，行为与旧版一致）
+        $row['url'] = function_exists('category_url') ? category_url($cat) : list_url($cat);
         return $row;
     }
 
@@ -1357,9 +1732,22 @@ class View
             $length = isset($matches[2]) ? (int)$matches[2] : 0;
             $val = $data[$field] ?? '';
 
+            // 详情页封面图 HTML：无封面图时同样输出预置占位图，避免空白
+            if ($field === 'thumb_img' && trim((string)$val) === '') {
+                $src = function_exists('default_image_url') ? default_image_url() : '/static/images/no-image.png';
+                $alt = isset($data['title']) ? (string)$data['title'] : '';
+                return '<img src="' . e($src) . '" alt="' . e($alt) . '">';
+            }
+
             // 截取（仅当 length 指定且值非空时）
             if ($length > 0 && is_string($val) && $val !== '') {
                 $val = function_exists('truncate') ? truncate($val, $length, '…') : mb_substr($val, 0, $length);
+            }
+
+            // 封面图占位兜底：文章未上传封面图但模板调用了封面图时，输出预置占位图
+            // （放在截取之后，避免占位图 URL 被 length 截断成无效地址）
+            if ($field === 'thumb' && trim((string)$val) === '') {
+                $val = function_exists('default_image_url') ? default_image_url() : '/static/images/no-image.png';
             }
 
             // 富文本字段保留原始 HTML（模板层面已做白名单控制），其余强制转义
@@ -1440,31 +1828,107 @@ class View
     }
 
     /**
-     * 求值 if 块主体，处理 elseif/else 分支
+     * 求值 if 块主体，处理本层的 elseif/else 分支
+     *
+     * 采用深度感知的 token 扫描：只有本层（depth === 0）的 {elseif}/{else} 才切分分支，
+     * 内层 {if}...{/if} 整段原样保留，交给调用方的递归 parseIf() 处理。
+     * 旧实现用正则盲切 {else}/{elseif}，不区分嵌套层：内层 {else} 把本层 body 从中间劈开，
+     * 内层 {/if} 被归入后半段而丢弃，返回内容残留一个未闭合的 {if}，
+     * 递归 parseIf() 配对失败后走 $matchEnd === false 分支原样吐出标签（嵌套解析缺陷）。
      */
     private function evalIfBody($firstExpr, $body, $data, $localData = []) {
         $chunks = [];
         $expr = $firstExpr;
         $pos = 0;
         $current = '';
+        $len = strlen($body);
 
-        $sepPattern = '/\{elseif (\$[A-Za-z_][A-Za-z0-9_]*)\}|\{else\}/';
-        while (preg_match($sepPattern, $body, $m, PREG_OFFSET_CAPTURE, $pos)) {
-            $current .= substr($body, $pos, $m[0][1] - $pos);
-            $chunks[] = ['expr' => $expr, 'content' => $current];
-            // 判断 elseif/else
-            if (isset($m[1][0]) && $m[1][0] !== '' && $m[1][1] !== -1) {
-                $expr = $m[1][0];
-            } else {
-                $expr = null; // else 分支
+        // token 长度：'{if ' = 4，'{elseif ' = 8，'{else}' = 6，'{/if}' = 5
+        $tokenLen = ['if' => 4, 'elseif' => 8, 'else' => 6, 'endif' => 5];
+
+        while ($pos < $len) {
+            $found = [
+                'if'     => strpos($body, '{if ', $pos),
+                'elseif' => strpos($body, '{elseif ', $pos),
+                'else'   => strpos($body, '{else}', $pos),
+                'endif'  => strpos($body, '{/if}', $pos),
+            ];
+
+            // 取位置最靠前的 token
+            $nearest = false;
+            $type = '';
+            foreach ($found as $name => $at) {
+                if ($at !== false && ($nearest === false || $at < $nearest)) {
+                    $nearest = $at;
+                    $type = $name;
+                }
             }
+
+            if ($nearest === false) {
+                $current .= substr($body, $pos);
+                break;
+            }
+
+            if ($type === 'if') {
+                // 内层 if：连同其配对 {/if} 整段保留，移交递归 parseIf() 处理
+                $depth = 1;
+                $scan = $nearest + $tokenLen['if'];
+                while ($scan < $len && $depth > 0) {
+                    $innerIf = strpos($body, '{if ', $scan);
+                    $innerEndIf = strpos($body, '{/if}', $scan);
+                    if ($innerEndIf === false) {
+                        break; // 内层未闭合：原样保留（容错，不吞文本）
+                    }
+                    if ($innerIf !== false && $innerIf < $innerEndIf) {
+                        $depth++;
+                        $scan = $innerIf + $tokenLen['if'];
+                    } else {
+                        $depth--;
+                        $scan = $innerEndIf + $tokenLen['endif'];
+                    }
+                }
+                if ($depth > 0) {
+                    $current .= substr($body, $pos);
+                    break;
+                }
+                $current .= substr($body, $pos, $scan - $pos);
+                $pos = $scan;
+                continue;
+            }
+
+            if ($type === 'endif') {
+                // 多余的 {/if}（本层已由调用方 parseIf 配对）：原样保留
+                $current .= substr($body, $pos, $nearest + $tokenLen['endif'] - $pos);
+                $pos = $nearest + $tokenLen['endif'];
+                continue;
+            }
+
+            if ($type === 'elseif') {
+                // 仅识别「{elseif $var}」形式；其它写法视为普通文本（与旧行为一致）
+                if (!preg_match('/^\{elseif \$[A-Za-z_][A-Za-z0-9_]*\}/', substr($body, $nearest), $m)) {
+                    $current .= substr($body, $pos, $nearest + $tokenLen['elseif'] - $pos);
+                    $pos = $nearest + $tokenLen['elseif'];
+                    continue;
+                }
+                $current .= substr($body, $pos, $nearest - $pos);
+                $chunks[] = ['expr' => $expr, 'content' => $current];
+                $expr = substr($m[0], 8, -1); // 取出 $var 部分
+                $current = '';
+                $pos = $nearest + strlen($m[0]);
+                continue;
+            }
+
+            // 本层 {else}：切分本层分支
+            $current .= substr($body, $pos, $nearest - $pos);
+            $chunks[] = ['expr' => $expr, 'content' => $current];
+            $expr = null; // else 分支
             $current = '';
-            $pos = $m[0][1] + strlen($m[0][0]);
+            $pos = $nearest + $tokenLen['else'];
         }
-        if ($pos < strlen($body)) {
-            $current .= substr($body, $pos);
+
+        if ($current !== '') {
+            $chunks[] = ['expr' => $expr, 'content' => $current];
         }
-        $chunks[] = ['expr' => $expr, 'content' => $current];
 
         foreach ($chunks as $chunk) {
             if ($chunk['expr'] === null) {
@@ -1549,13 +2013,19 @@ class View
             'contact_address'         => $configs['contact_address'] ?? '',
             'contact_wechat_qrcode'   => $configs['contact_wechat_qrcode'] ?? '',
             'guestbook_name'        => $configs['guestbook_seo_title'] ?? '留言板',
-            'guestbook_url'         => '/guestbook.html',
+            // 主题里硬编码的留言入口：已有启用的「留言」栏目时不输出，避免与栏目树重复
+            'guestbook_nav'         => $this->guestbookNavHtml($configs),
+            'search_url'            => function_exists('url') ? url('Search') : '/search/',
+            'link_apply_url'        => function_exists('url') ? url('Link', 'apply') : '/link/apply/',
+            'topic_list_url'        => function_exists('topic_list_url') ? topic_list_url() : '/topic/',
+            'tag_cloud_url'         => function_exists('tag_cloud_url') ? tag_cloud_url() : '/tag/',
+            'guestbook_url'         => function_exists('guestbook_url') ? guestbook_url() : '/guestbook.html',
             'guestbook_keywords'    => $configs['guestbook_seo_keywords'] ?? '',
             'guestbook_description' => $configs['guestbook_seo_description'] ?? '',
             'guestbook_image'       => $configs['guestbook_image'] ?? '',
         ];
 
-        $pattern = '/\{qbcms:(site_\w+|guestbook_\w+|contact_\w+|page_url)\}/';
+        $pattern = '/\{qbcms:(site_\w+|guestbook_\w+|contact_\w+|page_url|search_url|link_apply_url|topic_list_url|tag_cloud_url)\}/';
         return preg_replace_callback($pattern, function ($matches) use ($configs, $map) {
             $key = $matches[1];
             if (isset($map[$key])) {
@@ -1563,6 +2033,30 @@ class View
             }
             return $configs[$key] ?? '';
         }, $html);
+    }
+
+    /**
+     * 主题内置留言入口 HTML：当站点已有启用的「留言」模型栏目时返回空串（由栏目树接管）
+     * @param array $configs 站点配置
+     * @return string
+     */
+    private function guestbookNavHtml($configs) {
+        try {
+            $db = Database::getInstance();
+            $sql = "SELECT COUNT(*) FROM " . DB_PREFIX . "categories WHERE model = 'guestbook' AND status = 1";
+            try {
+                $n = (int)$db->fetchColumn($sql . " AND (is_visible IS NULL OR is_visible = 1)");
+            } catch (\PDOException $e) {
+                $n = (int)$db->fetchColumn($sql);
+            }
+            if ($n > 0) {
+                return '';
+            }
+        } catch (\Throwable $e) {
+        }
+        $name = (string)($configs['guestbook_seo_title'] ?? '留言板');
+        $gbUrl = function_exists('guestbook_url') ? guestbook_url() : '/guestbook.html';
+        return '<li><a href="' . $gbUrl . '">' . e($name) . '</a></li>';
     }
 
     /**
@@ -1672,7 +2166,7 @@ class View
             }
 
             // 简单变量：{var:xxx}
-            // 默认转义，需要原样输出的字段使用 {raw:xxx}
+            // H2 修复：默认转义，需要原样输出的字段使用 {raw:xxx}
             return e(is_string($value) ? $value : (is_scalar($value) ? strval($value) : ''));
         }, $html);
     }

@@ -53,15 +53,30 @@ class HookController extends Controller
             $saved = true;
         }
 
+        $panel = self::panelData();
+
+        $this->adminDisplay('hook_index', array_merge($panel, [
+            'saved' => $saved,
+            'admin' => $this->getAdmin(),
+        ]));
+    }
+
+    /**
+     * Hook 调试面板数据
+     *
+     * 供「更多工具 → Hook 调试」页面装配面板数据。
+     *
+     * @return array debugEnabled / listeners / listenerCount / logLines / logSize / logExists / events
+     */
+    public static function panelData() {
         $hook = Hook::getInstance();
-        $debugEnabled = $hook->isDebugEnabled();
 
         // 当前已注册监听器（事件 => 监听器明细）
         $listeners = [];
         foreach ($hook->getEvents() as $event) {
             $items = $hook->getListeners($event);
             foreach ($items as &$it) {
-                $it['callback_desc'] = $this->describeCallback($it['callback']);
+                $it['callback_desc'] = self::describeCallback($it['callback']);
             }
             unset($it);
             $listeners[$event] = $items;
@@ -69,7 +84,6 @@ class HookController extends Controller
 
         // 触发日志
         $log = $hook->readLog(200);
-        $logLines = $log['lines'];
 
         // 事件清单（合并内置文档 + 当前已注册的）
         $events = [];
@@ -81,17 +95,15 @@ class HookController extends Controller
             ];
         }
 
-        $this->adminDisplay('hook_index', [
-            'debugEnabled' => $debugEnabled,
-            'saved'        => $saved,
-            'listeners'    => $listeners,
-            'listenerCount'=> $hook->count(),
-            'logLines'     => $logLines,
-            'logSize'      => $log['size'],
-            'logExists'    => $log['exists'],
-            'events'       => $events,
-            'admin'        => $this->getAdmin(),
-        ]);
+        return [
+            'debugEnabled'  => $hook->isDebugEnabled(),
+            'listeners'     => $listeners,
+            'listenerCount' => $hook->count(),
+            'logLines'      => $log['lines'],
+            'logSize'       => $log['size'],
+            'logExists'     => $log['exists'],
+            'events'        => $events,
+        ];
     }
 
     /**
@@ -116,7 +128,7 @@ class HookController extends Controller
      * @param callable $cb
      * @return string
      */
-    private function describeCallback($cb) {
+    private static function describeCallback($cb) {
         if (is_string($cb)) {
             return $cb;
         }

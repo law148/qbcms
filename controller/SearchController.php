@@ -23,6 +23,10 @@ class SearchController extends Controller
         if (($siteCfg['search_author']    ?? '0') === '1') $authorized[] = 'author';
         if (($siteCfg['search_comment']   ?? '0') === '1') $authorized[] = 'comment';
         if (($siteCfg['search_guestbook'] ?? '0') === '1') $authorized[] = 'guestbook';
+        // 站点未显式配置时按开启处理（缺省行值为空串，不能只靠 ??）
+        $searchModelOn = isset($siteCfg['search_model']) && $siteCfg['search_model'] !== ''
+            ? (string)$siteCfg['search_model'] : '1';
+        if ($searchModelOn === '1') $authorized[] = 'model';
 
         if (empty($authorized)) {
             // 后台关闭了所有搜索范围，不执行搜索
@@ -69,6 +73,68 @@ class SearchController extends Controller
                 $results['article'] = $this->db->fetchAll($sql, [$like, $like]);
                 $counts['article'] = count($results['article']);
                 $total += $counts['article'];
+            }
+
+            // ===== 搜自定义模型内容（标题 / 摘要 / 正文） =====
+            if (in_array('model', $authorized)) {
+                $results['model'] = [];
+                try {
+                    $registry = \qbcms\Core\ModelRegistry::instance();
+                    foreach ($registry->all(true) as $modelName => $modelDef) {
+                        if (!empty($modelDef['is_system'])) {
+                            continue;
+                        }
+                        $dm = \qbcms\Core\DynamicModel::of($modelName);
+                        if (!$dm) {
+                            continue;
+                        }
+                        $cols = $dm->allowedColumns();
+                        $fields = $dm->fields();
+                        $conds = [];
+                        $params = [];
+                        foreach ($fields as $fname => $fdef) {
+                            if (!in_array($fname, $cols, true)) {
+                                continue;
+                            }
+                            $type = isset($fdef['type']) ? $fdef['type'] : 'text';
+                            if (in_array($type, ['text', 'textarea', 'editor', 'json'], true)) {
+                                $conds[] = '`' . $fname . '` LIKE ?';
+                                $params[] = $like;
+                            }
+                        }
+                        if (empty($conds)) {
+                            continue;
+                        }
+                        $where = '(' . implode(' OR ', $conds) . ')';
+                        if (in_array('status', $cols, true)) {
+                            $where .= ' AND status = 1';
+                        }
+                        if (in_array('category_id', $cols, true)) {
+                            $where .= ' AND (category_id IS NULL OR category_id = 0 OR category_id IN ('
+                                . 'SELECT id FROM ' . $this->db->table('categories')
+                                . ' WHERE status = 1 AND (is_visible IS NULL OR is_visible = 1)))';
+                        }
+                        $select = ['id', 'create_time'];
+                        foreach (['title', 'description', 'content'] as $col) {
+                            if (in_array($col, $cols, true)) {
+                                $select[] = $col;
+                            }
+                        }
+                        $sql = 'SELECT ' . implode(', ', $select) . ' FROM ' . $dm->fullTable()
+                            . ' WHERE ' . $where . ' ORDER BY id DESC LIMIT 20';
+                        $rows = $this->db->fetchAll($sql, $params);
+                        foreach ($rows as $row) {
+                            $row['model_name'] = $modelName;
+                            $row['model_title'] = isset($modelDef['title']) ? (string)$modelDef['title'] : $modelName;
+                            $results['model'][] = $row;
+                        }
+                    }
+                    $counts['model'] = count($results['model']);
+                    $total += $counts['model'];
+                } catch (\Throwable $e) {
+                    $results['model'] = [];
+                    $counts['model'] = 0;
+                }
             }
 
             // ===== 搜作者（会员） =====
@@ -198,6 +264,7 @@ class SearchController extends Controller
             'author'    => '作者',
             'comment'   => '评论',
             'guestbook' => '留言',
+            'model'     => '内容',
         ];
 
         foreach ($authorized as $type) {
@@ -310,6 +377,28 @@ HTML;
     <div class="search-meta">
         <span>{$author}</span>
         <span>评：<a href="{$artUrl}">{$artTitle}</a></span>
+        <span>{$time}</span>
+    </div>
+</div>
+HTML;
+                }
+            } elseif ($type === 'model') {
+                foreach ($list as $row) {
+                    $title = $this->highlight((string)($row['title'] ?? ''), $keyword);
+                    $summaryText = (string)($row['description'] ?? '');
+                    if (trim($summaryText) === '') {
+                        $summaryText = (string)($row['content'] ?? '');
+                    }
+                    $summary = $this->highlight($this->stripAndLimit($summaryText, 120), $keyword);
+                    $url = content_url((string)$row['model_name'], (int)$row['id']);
+                    $modelTitle = e($row['model_title'] ?? ($row['model_name'] ?? ''));
+                    $time = !empty($row['create_time']) ? date('Y-m-d', (int)$row['create_time']) : '';
+                    $html .= <<<HTML
+<div class="search-item">
+    <h4 class="search-title"><a href="{$url}">{$title}</a></h4>
+    <p class="search-summary">{$summary}</p>
+    <div class="search-meta">
+        <span class="search-tag">{$modelTitle}</span>
         <span>{$time}</span>
     </div>
 </div>

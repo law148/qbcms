@@ -42,11 +42,9 @@
                 {/if}
             </li>
             {/qbcms:catlist}
-            <li><a href="/topic/">专题</a></li>
-            <li><a href="{qbcms:guestbook_url}">{qbcms:guestbook_name}</a></li>
-            {qbcms:page alias="about-us"}
-            <li><a href="[field:url]">[field:name]</a></li>
-            {/qbcms:page}
+            {qbcms:guestbook_nav}
+            <!-- 专题 / 单页等入口不再硬编码：为专题绑定 topic 模型、为单页绑定 page 模型各建一个顶级栏目，
+                 即由上方栏目树自动进导航（显示 / 隐藏与排序跟随栏目设置）；留言入口保持独立。 -->
         </ul>
     </div>
 </div>

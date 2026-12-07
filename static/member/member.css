@@ -395,7 +395,7 @@
     color: #333;
     text-decoration: none;
     border-bottom: 1px solid #f0f0f0;
-    font-size: 14px;
+    font-size: 16px;
     text-align: center;
     transition: background 0.2s, color 0.2s;
 }
@@ -412,6 +412,49 @@
 }
 .member-nav a.active:hover {
     background: #1557b0;
+}
+/* 二级菜单：父项 + 业务类型子项 */
+.member-nav .member-nav-group { display: flex; flex-direction: column; }
+.member-nav a.member-nav-parent {
+    position: relative;
+    font-size: 16px;
+    font-weight: 500;
+}
+.member-nav .member-nav-caret {
+    position: absolute;
+    right: 14px;
+    top: 50%;
+    transform: translateY(-50%) rotate(0deg);
+    font-size: 18px;
+    line-height: 1;
+    opacity: .75;
+    transition: transform 0.2s ease;
+}
+.member-nav-group.is-open > .member-nav-parent .member-nav-caret {
+    transform: translateY(-50%) rotate(180deg);
+}
+.member-nav .member-nav-sub {
+    display: none;
+    background: #e7edf7;
+    border-bottom: 1px solid #dbe4f1;
+}
+.member-nav .member-nav-group.is-open > .member-nav-sub {
+    display: block;
+}
+.member-nav a.member-nav-child {
+    padding: 9px 18px;
+    font-size: 13px;
+    color: #4a5568;
+    text-align: center;
+    border-bottom: 1px dashed #dde5f0;
+    background: transparent;
+}
+.member-nav a.member-nav-child:last-child { border-bottom: none; }
+.member-nav a.member-nav-child:hover { background: #e3ecfb; color: #1a73e8; }
+.member-nav a.member-nav-child.active {
+    background: #d7e4ff;
+    color: #1a5fd0;
+    font-weight: 600;
 }
 .member-nav a.member-nav-logout {
     color: #e64545;
@@ -467,6 +510,23 @@
         border-bottom: none;
         border-right: 1px solid #f0f0f0;
         white-space: nowrap;
+    }
+    /* 移动端：我的业务占整行，子项以横向标签显示 */
+    .member-nav .member-nav-group { flex: 1 0 100%; flex-direction: column; }
+    .member-nav a.member-nav-parent { border-right: none; text-align: left; }
+    .member-nav .member-nav-group.is-open > .member-nav-sub {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        padding: 8px 12px;
+        border-bottom: none;
+    }
+    .member-nav a.member-nav-child {
+        border: 1px solid #e6ebf2;
+        border-right: 1px solid #e6ebf2;
+        border-radius: 14px;
+        padding: 4px 12px;
+        font-size: 12px;
     }
     .member-nav a.member-nav-logout {
         border-top: none;
@@ -531,6 +591,39 @@
 .member-gb-reply-text { word-wrap: break-word; }
 .member-gb-reply-time {
     margin-top: 6px;
+    font-size: 11px;
+    color: #aaa;
+}
+
+/* ===== 评论管理员回复（与留言回复同套视觉） ===== */
+.member-list .item-reply-tag {
+    flex-shrink: 0;
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 10px;
+    font-size: 12px;
+    background: #e8f2ff;
+    color: #1a73e8;
+}
+.member-reply {
+    margin-top: 8px;
+    background: #f5faff;
+    border-left: 3px solid #1a73e8;
+    border-radius: 4px;
+    padding: 8px 12px;
+    font-size: 12px;
+    color: #444;
+    line-height: 1.6;
+}
+.member-reply-label {
+    font-weight: 600;
+    color: #1a73e8;
+    font-size: 11px;
+    margin-bottom: 2px;
+}
+.member-reply-text { word-wrap: break-word; }
+.member-reply-time {
+    margin-top: 4px;
     font-size: 11px;
     color: #aaa;
 }
@@ -721,3 +814,197 @@ select.input-half:focus {
     outline: none;
     box-shadow: 0 0 0 2px rgba(26,115,232,0.1);
 }
+
+/* ===== B2 会员办事中心 ===== */
+.biz-group-title {
+    font-size: 15px;
+    color: #333;
+    margin: 18px 0 8px;
+    padding-left: 10px;
+    border-left: 3px solid #1a73e8;
+}
+.biz-group-title .biz-group-count { color: #999; font-weight: normal; font-size: 13px; }
+.td-muted { color: #ccc; }
+.biz-detail {
+    border: 1px solid #eef1f5;
+    border-radius: 8px;
+    padding: 14px 16px;
+    background: #fafbfd;
+    margin-bottom: 12px;
+}
+.biz-detail-row { display: flex; line-height: 2; font-size: 14px; }
+.biz-detail-label { color: #888; width: 88px; flex: 0 0 88px; }
+.biz-detail-value { color: #333; flex: 1; word-break: break-all; }
+.biz-receipt-no {
+    font-family: Consolas, Monaco, "Courier New", monospace;
+    font-size: 13px;
+    color: #2b4eff;
+    background: #f0f4ff;
+    padding: 1px 6px;
+    border-radius: 4px;
+}
+.biz-supplement-form { margin: 8px 0 16px; }
+.biz-supplement-form textarea {
+    width: 100%;
+    min-height: 76px;
+    border: 1px solid #dfe3e8;
+    border-radius: 6px;
+    padding: 10px;
+    font-size: 14px;
+    box-sizing: border-box;
+    resize: vertical;
+    margin-bottom: 8px;
+}
+.biz-detail-actions { margin: 4px 0 12px; }
+.app-progress {
+    display: inline-block;
+    vertical-align: middle;
+    width: 130px;
+    height: 8px;
+    background: #eef1f5;
+    border-radius: 5px;
+    overflow: hidden;
+    margin-right: 8px;
+}
+.app-bar { height: 100%; border-radius: 5px; }
+.app-bar-doing { background: #fbbc04; }
+.app-bar-done { background: #34a853; }
+.app-bar-reject { background: #ea4335; }
+.app-status { font-size: 12px; color: #666; vertical-align: middle; }
+.msg-unread .td-title a { font-weight: bold; }
+.msg-content {
+    color: #888;
+    font-size: 12px;
+    margin-top: 4px;
+    max-width: 520px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* ===== 我的业务：分类导航 ===== */
+.biz-current { font-size: 13px; color: #999; margin: -4px 0 10px; }
+.biz-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0 0 16px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid #eef1f5;
+}
+.biz-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 14px;
+    font-size: 13px;
+    color: #555;
+    background: #f5f7fa;
+    border: 1px solid transparent;
+    border-radius: 16px;
+    text-decoration: none;
+    white-space: nowrap;
+}
+.biz-tab:hover { background: #eef2f8; color: #2f5bd8; }
+.biz-tab.active {
+    background: #2f5bd8;
+    border-color: #2f5bd8;
+    color: #fff;
+}
+.biz-tab-count { font-size: 12px; color: #999; }
+.biz-tab.active .biz-tab-count { color: rgba(255,255,255,.85); }
+.biz-tab-badge {
+    min-width: 18px;
+    height: 18px;
+    line-height: 18px;
+    padding: 0 5px;
+    font-size: 11px;
+    text-align: center;
+    color: #fff;
+    background: #f5222d;
+    border-radius: 9px;
+}
+.biz-tab.active .biz-tab-badge { background: #fff; color: #2f5bd8; }
+.biz-pay-badge {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 1px 8px;
+    border-radius: 10px;
+    font-size: 12px;
+}
+.biz-pay-badge.is-0 { background: #fff7e6; border: 1px solid #ffd591; color: #b45309; }
+.biz-pay-badge.is-1 { background: #f0fdf4; border: 1px solid #bbf7d0; color: #15803d; }
+.biz-pay-badge.is-2 { background: #f8fafc; border: 1px solid #e2e8f0; color: #64748b; }
+
+/* 模型投稿：切换栏目条（表单字段随栏目模型变化，单独成块，避免与第一个字段挤在一起） */
+.contribution-switch {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin: 0 0 20px;
+    padding: 12px 14px;
+    background: #f8fafc;
+    border: 1px solid #eef1f5;
+    border-radius: 6px;
+}
+.contribution-switch .switch-label {
+    font-size: 14px;
+    color: #555;
+    flex: 0 0 auto;
+}
+.contribution-switch select {
+    min-width: 180px;
+    padding: 8px 12px;
+    border: 1px solid #ddd;
+    border-radius: 4px;
+    font-size: 14px;
+    font-family: inherit;
+    color: #333;
+    background: #fff;
+    box-sizing: border-box;
+}
+.contribution-switch select:focus {
+    border-color: #1a73e8;
+    outline: none;
+    box-shadow: 0 0 0 2px rgba(26, 115, 232, 0.1);
+}
+.contribution-switch .switch-hint {
+    flex: 1 1 100%;
+    margin: 0;
+    font-size: 12px;
+    color: #94a3b8;
+    line-height: 1.6;
+}
+.contribution-form .form-hint {
+    margin: 6px 0 0;
+    font-size: 12px;
+    color: #94a3b8;
+    line-height: 1.6;
+}
+@media (max-width: 640px) {
+    .contribution-switch select { width: 100%; }
+}
+
+/* 模型投稿：日期/数字/邮箱/网址输入与文本输入保持同一观感 */
+.contribution-form .form-group input[type="date"],
+.contribution-form .form-group input[type="number"],
+.contribution-form .form-group input[type="email"],
+.contribution-form .form-group input[type="url"] {
+    width: 100%;
+    padding: 10px 14px;
+    border: 1px solid #ddd;
+    border-radius: 4px;
+    font-size: 14px;
+    box-sizing: border-box;
+    font-family: inherit;
+}
+.contribution-form .form-group input[type="date"]:focus,
+.contribution-form .form-group input[type="number"]:focus,
+.contribution-form .form-group input[type="email"]:focus,
+.contribution-form .form-group input[type="url"]:focus {
+    border-color: #1a73e8;
+    outline: none;
+    box-shadow: 0 0 0 2px rgba(26, 115, 232, 0.1);
+}
+.contribution-form-wrap > .contribution-tip { margin: 10px 0 16px; }

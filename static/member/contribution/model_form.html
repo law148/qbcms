@@ -1,0 +1,29 @@
+{include:head.html}
+{include:header.html}
+<link rel="stylesheet" href="/static/member/member.css">
+
+<div class="main">
+    <div class="container member-container">
+        <div class="member-layout">
+            <aside class="member-sidebar">
+                {raw:member_sidebar}
+            </aside>
+            <main class="member-content">
+                <div class="contribution-form-wrap">
+                    <h1>我要投稿 · {var:model_title}</h1>
+                    {raw:error}
+                    {raw:success}
+                    <p class="contribution-tip">
+                        当前栏目：<strong>{var:category_name}</strong>（模型：{var:model_title}）。
+                        本栏目使用该模型的字段结构，提交后由管理员审核，审核通过后按此结构发布。
+                    </p>
+                    {raw:switch_form}
+                    {raw:fields_html}
+                    <p class="contribution-tip">提示：图片最多 3 张（图集）、附件 1 个，上传成功后才计数；提交后整体等待管理员审核。</p>
+                </div>
+            </main>
+        </div>
+    </div>
+</div>
+
+{include:footer.html}

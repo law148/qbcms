@@ -118,6 +118,43 @@ class TagGeneratorController extends Controller
     }
 
     /**
+     * AJAX：直接按给定标签代码渲染预览
+     *
+     * 供「标签生成器」与「自定义标签编辑」共用：调用方自行拼好完整标签代码
+     * （可含 {qbcms:} / [field:] / {var:} 等），服务端按完整解析流水线渲染后回传 HTML。
+     *
+     * 请求：POST code=<完整标签代码>
+     * 返回：{ html: <渲染结果>, error: <错误信息>, code: <回显代码> }
+     */
+    public function apiPreview() {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            $this->json(['error' => '仅支持 POST'], 405);
+            return;
+        }
+
+        $code = (string)input('code', '', 'post');
+        if (trim($code) === '') {
+            $this->json(['html' => '', 'error' => '标签代码为空', 'code' => ''], 200);
+            return;
+        }
+
+        $html  = '';
+        $error = '';
+        try {
+            // 复用 View 的完整解析流水线（不写模板缓存）
+            $html = $this->view->previewTag($code, []);
+        } catch (\Throwable $e) {
+            $error = $e->getMessage();
+        }
+
+        $this->json([
+            'html'  => $html,
+            'error' => $error,
+            'code'  => $code,
+        ], 200);
+    }
+
+    /**
      * 可生成标签列表（排除纯语法类）
      */
     private function generatableTags() {

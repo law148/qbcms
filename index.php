@@ -30,16 +30,16 @@ if (!file_exists(__DIR__ . '/config.php')) {
 require __DIR__ . '/config.php';
 
 // ===== 自动加载器 =====
+// 插件类解析器（app/plugins 下的类统一由它按命名空间解析，无内置插件特例）
+require_once APP_PATH . '/Core/PluginClassLoader.php';
+
 // 根据命名空间自动加载类文件
 spl_autoload_register(function ($class) {
     $class = ltrim(str_replace('\\', '/', $class), '/');
 
-    // 命名空间前缀与目录的映射
+    // 命名空间前缀与目录的映射（插件命名空间见下方统一解析）
     $map = [
         'qbcms/Core/'          => APP_PATH . '/Core/',
-        'plugin/album/model/'  => APP_PATH . '/plugins/album/models/',
-        'plugin/album/'        => APP_PATH . '/plugins/album/',
-        'plugin/'              => APP_PATH . '/plugins/',
         'model/'               => __DIR__ . '/model/',
         'controller/'          => __DIR__ . '/controller/',
         'adminc/'              => __DIR__ . '/' . (defined('ADMIN_DIR') ? ADMIN_DIR : 'admin') . '/controllers/',
@@ -53,6 +53,12 @@ spl_autoload_register(function ($class) {
                 return;
             }
         }
+    }
+
+    // 插件命名空间（plugin\... 与 qbcms\Plugin\...）统一解析
+    $pluginFile = \qbcms\Core\PluginClassLoader::resolve($class);
+    if ($pluginFile !== null) {
+        require $pluginFile;
     }
 });
 
@@ -95,6 +101,39 @@ $requestUri = $_SERVER['REQUEST_URI'] ?? '';
 if (strpos($requestUri, 'captcha.php') !== false) {
     $name = isset($_GET['name']) ? preg_replace('/[^a-zA-Z0-9_]/', '', $_GET['name']) : 'captcha';
     \qbcms\Core\Captcha::generate($name);
+}
+
+// ===== 内置前台标签注册 =====
+// {qbcms:version}：输出当前系统版本号（取自 config.php 的 QBCMS_VERSION 常量）
+// 用法：模板中写 {qbcms:version}（自闭合）或 {qbcms:version}{/qbcms:version}
+\qbcms\Core\View::registerTag('version', function ($content = '', $attrs = [], $data = []) {
+    return defined('QBCMS_VERSION') ? QBCMS_VERSION : '';
+});
+
+// ===== 动态内容模型 · 通用前台标签 =====
+// {qbcms:contentlist name="auto" num="20" page="true" keyword="auto" by="time" order="desc"}
+//     <li>[field:all]</li>   或   [field:title] / [field:url] / [field:time] ...
+// {/qbcms:contentlist}
+//   -> 动态模型列表（循环体支持 [field:xxx] 与 [field:all]）
+//
+// {qbcms:content name="auto" id="auto"} [field:all] {/qbcms:content}
+//   -> 动态模型单条记录
+//
+// {qbcms:contentlist_pagination name="auto" num="20"}
+//   -> 列表分页栏（自闭合，独立于控制器使用）
+\qbcms\Core\DynamicContentTag::register();
+
+// ===== 市场标签（官网「市场」栏目）=====
+// {qbcms:market type="plugin|theme" num="12"} -> 读取更新服务器清单并输出市场卡片
+\qbcms\Core\MarketTag::register();
+
+// ===== 业务化运行期幂等自愈（B0–B2） =====
+// 升级现场执行升级任务的是升级前的旧代码，故业务域数据补齐放在请求启动链上：
+// 默认业务表单定义、会员业务权限键、旧插件登记清理；带完成标记，之后仅一次极低成本读取。
+try {
+    \qbcms\Core\BizMigration::ensure();
+} catch (\Throwable $e) {
+    // 自愈失败不得阻断站点访问
 }
 
 // ===== 插件系统启动 =====

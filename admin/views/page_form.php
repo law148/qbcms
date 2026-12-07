@@ -17,6 +17,7 @@ if (!function_exists('page_val')) {
 }
 
 $kePath = 'assets/kindeditor/';
+require_once __DIR__ . '/media.php';
 $errorMsg = input('error', '', 'get');
 
 $formAction = ($action === 'edit')
@@ -48,7 +49,7 @@ $formAction = ($action === 'edit')
                 <label>单页别名 <span class="required">*</span></label>
                 <input type="text" name="alias" value="<?php echo page_val($page, 'alias'); ?>"
                        placeholder="如：about-us（用于 URL 友好显示）" required>
-                <div class="hint">英文或拼音，仅允许字母、数字和短横线。设置后访问地址为 /page/别名/</div>
+                <div class="hint">英文或拼音，仅允许字母、数字和短横线。设置后访问地址为 /page/别名.html</div>
             </div>
             <div class="form-group">
                 <label>SEO 标题</label>
@@ -95,9 +96,19 @@ $formAction = ($action === 'edit')
                     <div class="thumb-info">
                         <input type="text" name="image" id="page-image" value="<?php echo page_val($page, 'image'); ?>" placeholder="图片 URL 或上传后自动填充" class="form-control">
                         <div class="thumb-actions">
-                            <button type="button" class="btn btn-primary" id="page-thumb-upload">上传图片</button>
-                            <button type="button" class="btn btn-primary" id="page-thumb-choose">从文件库选择</button>
-                            <button type="button" class="btn btn-primary" id="page-thumb-clear">清空</button>
+                            <?php echo \qbcms\Core\MediaPicker::pickerMarkup('page-image', [
+                                'browse_scope' => 'content',
+                                'preview_id' => 'page-thumb-preview',
+                                'button_text' => '上传图片',
+                                'button_class' => 'btn btn-primary',
+                                'subdir' => 'image',
+                                'watermark' => false,
+                                'with_browse' => true,
+                                'browse_text' => '从文件库选择',
+                                'clear_text' => '清空',
+                                'clear_class' => 'btn btn-primary',
+                                'placeholder' => '<div class="thumb-placeholder">暂无封面图</div>',
+                            ]); ?>
                         </div>
                     </div>
                 </div>
@@ -218,8 +229,15 @@ $formAction = ($action === 'edit')
 </style>
 
 <?php
-// 正文编辑器按后台配置统一加载
-$editorType = site_config('editor_type', 'ueditor');
+// 正文编辑器按后台配置统一加载（委托 Editor 管理器解析驱动与回落）
+if (!class_exists(\qbcms\Core\Editor::class)) {
+    $__editorCore = dirname(__DIR__, 2) . '/app/Core/Editor.php';
+    if (is_file($__editorCore)) {
+        require_once $__editorCore;
+    }
+    unset($__editorCore);
+}
+$editorType = \qbcms\Core\Editor::currentId();
 if ($editorType !== 'kindeditor'):
     require __DIR__ . '/editor.php';
     editor_scripts();
@@ -229,18 +247,18 @@ if ($editorType !== 'kindeditor'):
 </script>
 <?php endif; ?>
 
-<!-- 封面图上传仍使用 KindEditor 弹窗（后续可统一替换为原生文件选择器） -->
+<?php if ($editorType === 'kindeditor'): ?>
 <link rel="stylesheet" href="<?php echo $kePath; ?>themes/default/default.css">
 <script src="<?php echo $kePath; ?>kindeditor-all-min.js"></script>
 <script src="<?php echo $kePath; ?>lang/zh-CN.js"></script>
 <!-- 多图上传 HTML5 覆盖插件（替换内嵌 Flash/SWFUpload 实现） -->
 <script src="<?php echo $kePath; ?>plugins/multiimage/multiimage.html5.js"></script>
 <script>
-<?php if ($editorType === 'kindeditor'): ?>
 KindEditor.ready(function(K) {
     var editor = K.create('#page-content', {
-        uploadJson: '<?php echo $kePath; ?>php/upload_json.php',
-        fileManagerJson: '<?php echo $kePath; ?>php/file_manager_json.php',
+        uploadJson: '<?php echo media_upload_url(); ?>',
+        imageSizeLimit: '<?php echo \qbcms\Core\MediaPicker::clientImageSizeLimit(); ?>',
+        fileManagerJson: '<?php echo media_browse_url(); ?>',
         allowFileManager: true,
         width: '100%',
         height: '500px',
@@ -251,54 +269,11 @@ KindEditor.ready(function(K) {
             'superscript', 'clearhtml', 'quickformat', 'selectall', '|',
             'formatblock', 'fontname', 'fontsize', '|', 'forecolor', 'hilitecolor', 'bold',
             'italic', 'underline', 'strikethrough', 'lineheight', 'removeformat', '|',
-            'image', 'multiimage', 'flash', 'media', 'insertfile', 'table', 'hr', 'emoticons',
-            'baidumap', 'pagebreak', 'anchor', 'link', 'unlink', '|', 'fullscreen'
-        ]
-    });
-});
-<?php endif; ?>
-
-// 封面图上传
-KindEditor.ready(function(K) {
-    K('#page-thumb-upload').click(function() {
-        var editor = K.editor({
-            uploadJson: '<?php echo $kePath; ?>php/upload_json.php?subdir=image&watermark=0',
-            fileManagerJson: '<?php echo $kePath; ?>php/file_manager_json.php',
-            allowFileManager: true
-        });
-        editor.loadPlugin('image', function() {
-            editor.plugin.imageDialog({
-                showRemote: false,
-                clickFn: function(url) {
-                    K('#page-image').val(url);
-                    K('#page-thumb-preview').html('<img src="' + url + '" alt="封面图" style="max-height: 140px; max-width: 100%; object-fit: cover;">');
-                    editor.hideDialog();
-                }
-            });
-        });
-    });
-
-    K('#page-thumb-choose').click(function() {
-        var editor = K.editor({
-            fileManagerJson: '<?php echo $kePath; ?>php/file_manager_json.php',
-            allowFileManager: true
-        });
-        editor.loadPlugin('filemanager', function() {
-            editor.plugin.filemanagerDialog({
-                viewType: 'VIEW',
-                dirName: '',
-                clickFn: function(url) {
-                    K('#page-image').val(url);
-                    K('#page-thumb-preview').html('<img src="' + url + '" alt="封面图" style="max-height: 140px; max-width: 100%; object-fit: cover;">');
-                    editor.hideDialog();
-                }
-            });
-        });
-    });
-
-    K('#page-thumb-clear').click(function() {
-        K('#page-image').val('');
-        K('#page-thumb-preview').html('<div class="thumb-placeholder">暂无封面图</div>');
+            'image', 'multiimage', 'media', 'insertfile', 'table', 'hr', 'emoticons',
+            'pagebreak', 'anchor', 'link', 'unlink', '|', 'fullscreen'
+        ],
     });
 });
 </script>
+<?php endif; ?>
+<script><?php echo \qbcms\Core\MediaPicker::pickerJS(); ?></script>

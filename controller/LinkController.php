@@ -23,10 +23,36 @@ class LinkController extends Controller
             ['name' => '友情链接', 'url' => url('Link')],
         ];
 
-        $this->display('link/list', [
+        // 未建栏目时的回退路径：封面图、SEO 与模板同样取自「友情链接页设置」
+        $linkImage    = trim((string)site_config('link_image', ''));
+        $linkDesc     = trim((string)site_config('link_seo_description', ''));
+        $linkSeoTitle = trim((string)site_config('link_seo_title', ''));
+        $linkKeywords = trim((string)site_config('link_seo_keywords', ''));
+        $linkSiteName = (string)site_config('site_name', '本站');
+        $linkTplName  = trim((string)site_config('link_template', ''));
+        if ($linkTplName === '') { $linkTplName = 'link/list'; }
+        $linkHero = '';
+        if ($linkImage !== '') {
+            $linkHero = '<div style="position:relative;max-height:320px;overflow:hidden;">'
+                . '<img src="' . e($linkImage) . '" alt="友情链接" style="display:block;width:100%;max-height:320px;object-fit:cover;">'
+                . '<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 20px;text-align:center;background:rgba(0,0,0,.35);">'
+                . '<h1 style="margin:0 0 8px;font-size:28px;color:#fff;">友情链接</h1>'
+                . ($linkDesc !== '' ? '<p style="margin:0;font-size:14px;color:#fff;opacity:.9;">' . e($linkDesc) . '</p>' : '')
+                . '</div></div>';
+        }
+        $linkMeta = '<title>' . e($linkSeoTitle !== '' ? $linkSeoTitle : '友情链接 - ' . $linkSiteName) . '</title>'
+            . "\n" . '<meta name="keywords" content="' . e($linkKeywords) . '">'
+            . "\n" . '<meta name="description" content="' . e($linkDesc) . '">';
+
+        $this->display($linkTplName, [
             'navCats'           => $navCats,
+            // 模板统一用 {var:category.name} 输出标题：栏目承载时由 ListController 注入真实栏目，
+            // 此处回退为内置展示页，给出同名占位，保证同一模板两条路径都有值
+            'category'          => ['name' => '友情链接'],
             'breadcrumb'        => $breadcrumb,
             'breadcrumb_schema' => breadcrumb_schema($schemaItems),
+            'link_hero'         => $linkHero,
+            'link_meta'         => $linkMeta,
         ]);
     }
 

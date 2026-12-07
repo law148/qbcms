@@ -80,4 +80,58 @@ class AdminModel extends Model
     public function countByRole($roleId) {
         return $this->count('role_id = ?', [$roleId]);
     }
+
+    /**
+     * 管理员显示名映射：id => 昵称优先、空回退用户名
+     *
+     * 老库尚未补 nickname 列时自动回退为只取 username，不抛错。
+     *
+     * @return array<int,string>
+     */
+    public function displayNameMap() {
+        return $this->buildDisplayNameMap('id');
+    }
+
+    /**
+     * 管理员显示名映射：username => 昵称优先、空回退用户名
+     *
+     * 供只存了管理员用户名的历史数据（如操作日志）反查显示名。
+     *
+     * @return array<string,string>
+     */
+    public function displayNameByUsernameMap() {
+        return $this->buildDisplayNameMap('username');
+    }
+
+    /**
+     * 构建显示名映射
+     *
+     * @param string $key id|username
+     * @return array
+     */
+    private function buildDisplayNameMap($key) {
+        $rows = [];
+        try {
+            $rows = $this->db->fetchAll(
+                'SELECT id, username, nickname FROM ' . $this->getTable() . ' ORDER BY id ASC'
+            );
+        } catch (\Throwable $e) {
+            try {
+                $rows = $this->db->fetchAll(
+                    'SELECT id, username FROM ' . $this->getTable() . ' ORDER BY id ASC'
+                );
+            } catch (\Throwable $e2) {
+                $rows = [];
+            }
+        }
+        $map = [];
+        foreach ($rows as $row) {
+            $mapKey = ($key === 'username') ? (string)$row['username'] : (int)$row['id'];
+            if ($mapKey === '' || $mapKey === 0) {
+                continue;
+            }
+            $map[$mapKey] = admin_display_name($row);
+        }
+        return $map;
+    }
 }

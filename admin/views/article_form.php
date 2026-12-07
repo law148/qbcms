@@ -19,8 +19,9 @@ if (!function_exists('art_val')) {
     }
 }
 
-// 缩略图上传仍使用 KindEditor 弹窗（兼容现有图片选择器）
+// 缩略图使用 MediaPicker 统一图片选择入口（$kePath 仅供正文富文本编辑器使用）
 $kePath = 'assets/kindeditor/';
+require_once __DIR__ . '/media.php';
 
 // 表单提交地址
 $formAction = ($action === 'edit')
@@ -28,7 +29,7 @@ $formAction = ($action === 'edit')
     : admin_url('Article', 'create');
 
 // 栏目预选
-$selectedCid = !empty($article) ? (int)($article['category_id'] ?? 0) : $cid;
+$selectedCid = !empty($article['category_id']) ? (int)$article['category_id'] : (int)$cid;
 
 $errorMsg = input('error', '', 'get');
 ?>
@@ -79,7 +80,7 @@ $errorMsg = input('error', '', 'get');
                             <?php foreach ($tree as $cat): ?>
                             <option value="<?php echo (int)$cat['id']; ?>"
                                     <?php echo $selectedCid === (int)$cat['id'] ? 'selected' : ''; ?>>
-                                <?php echo e($cat['level_prefix'] . $cat['name']); ?>
+                                <?php echo e($cat['level_prefix'] . $cat['name'] . ((isset($cat['is_visible']) && (int)$cat['is_visible'] !== 1) ? '（已隐藏）' : '')); ?>
                             </option>
                             <?php endforeach; ?>
                         </select>
@@ -152,9 +153,18 @@ $errorMsg = input('error', '', 'get');
                     <?php endif; ?>
                 </div>
                 <div class="af-thumb-actions">
-                    <button type="button" id="thumb-upload" class="btn btn-sm">上传图片</button>
-                    <button type="button" id="thumb-choose" class="btn btn-sm">从文件库选择</button>
-                    <button type="button" id="thumb-clear" class="btn btn-sm btn-danger">清除</button>
+                    <?php echo \qbcms\Core\MediaPicker::pickerMarkup('thumb', [
+                        'browse_scope' => 'content',
+                        'preview_id' => 'thumb-preview',
+                        'button_text' => '上传图片',
+                        'button_class' => 'btn btn-sm',
+                        'with_browse' => true,
+                        'browse_text' => '从文件库选择',
+                        'browse_dir' => 'image',
+                        'clear_text' => '清除',
+                        'clear_class' => 'btn btn-sm btn-danger',
+                        'placeholder' => '<span class="af-thumb-text">图片</span>',
+                    ]); ?>
                 </div>
                 <input type="hidden" name="thumb" id="thumb"
                        value="<?php echo art_val($article, 'thumb'); ?>">
@@ -274,8 +284,16 @@ $errorMsg = input('error', '', 'get');
 </form>
 
 <?php
-// 根据后台配置加载对应富文本编辑器（正文编辑器）
-$editorType = site_config('editor_type', 'ueditor');
+// 根据后台配置解析当前生效的富文本编辑器（正文编辑器）
+// 委托 Editor 管理器统一解析驱动与回落，视图不再按编辑器名硬编码分支
+if (!class_exists(\qbcms\Core\Editor::class)) {
+    $__editorCore = dirname(__DIR__, 2) . '/app/Core/Editor.php';
+    if (is_file($__editorCore)) {
+        require_once $__editorCore;
+    }
+    unset($__editorCore);
+}
+$editorType = \qbcms\Core\Editor::currentId();
 if ($editorType !== 'kindeditor'):
     require __DIR__ . '/editor.php';
     editor_scripts();
@@ -285,7 +303,7 @@ if ($editorType !== 'kindeditor'):
 </script>
 <?php endif; ?>
 
-<!-- 缩略图上传仍使用 KindEditor（后续可统一替换为原生文件选择器） -->
+<?php if ($editorType === 'kindeditor'): ?>
 <link rel="stylesheet" href="<?php echo $kePath; ?>themes/default/default.css">
 <script src="<?php echo $kePath; ?>kindeditor-all-min.js"></script>
 <script src="<?php echo $kePath; ?>lang/zh-CN.js"></script>
@@ -293,13 +311,13 @@ if ($editorType !== 'kindeditor'):
 <script src="<?php echo $kePath; ?>plugins/multiimage/multiimage.html5.js"></script>
 <script>
 KindEditor.ready(function(K) {
-<?php if ($editorType === 'kindeditor'): ?>
     // 内容编辑器
     var editor = K.create('textarea[name="content"]', {
         width: '100%',
         height: '400px',
-        uploadJson: '<?php echo $kePath; ?>php/upload_json.php',
-        fileManagerJson: '<?php echo $kePath; ?>php/file_manager_json.php',
+        uploadJson: '<?php echo media_upload_url(); ?>',
+        imageSizeLimit: '<?php echo \qbcms\Core\MediaPicker::clientImageSizeLimit(); ?>',
+        fileManagerJson: '<?php echo media_browse_url(); ?>',
         allowFileManager: true,
         filterMode: false,
         items: [
@@ -309,59 +327,16 @@ KindEditor.ready(function(K) {
             'superscript', 'clearhtml', 'quickformat', 'selectall', '|',
             'formatblock', 'fontname', 'fontsize', '|', 'forecolor', 'hilitecolor', 'bold',
             'italic', 'underline', 'strikethrough', 'lineheight', 'removeformat', '|',
-            'image', 'multiimage', 'flash', 'media', 'insertfile', 'table', 'hr', 'emoticons',
-            'baidumap', 'pagebreak', 'anchor', 'link', 'unlink', '|', 'fullscreen'
+            'image', 'multiimage', 'media', 'insertfile', 'table', 'hr', 'emoticons',
+            'pagebreak', 'anchor', 'link', 'unlink', '|', 'fullscreen'
         ],
         afterChange: function() { this.sync(); },
         afterBlur: function() { this.sync(); }
     });
-<?php endif; ?>
-
-    // 缩略图上传
-    K('#thumb-upload').click(function() {
-        var uploadEditor = K.editor({
-            uploadJson: '<?php echo $kePath; ?>php/upload_json.php',
-            fileManagerJson: '<?php echo $kePath; ?>php/file_manager_json.php',
-            allowFileManager: true
-        });
-        uploadEditor.loadPlugin('image', function() {
-            uploadEditor.plugin.imageDialog({
-                imageUrl: K('#thumb').val(),
-                clickFn: function(url, title, width, height, border, align) {
-                    K('#thumb').val(url);
-                    K('#thumb-preview').html('<img src="' + url + '" alt="thumb">');
-                    uploadEditor.hideDialog();
-                }
-            });
-        });
-    });
-
-    // 从文件库选择缩略图
-    K('#thumb-choose').click(function() {
-        var fmEditor = K.editor({
-            fileManagerJson: '<?php echo $kePath; ?>php/file_manager_json.php',
-            allowFileManager: true
-        });
-        fmEditor.loadPlugin('filemanager', function() {
-            fmEditor.plugin.filemanagerDialog({
-                viewType: 'VIEW',
-                dirName: 'image',
-                clickFn: function(url, title) {
-                    K('#thumb').val(url);
-                    K('#thumb-preview').html('<img src="' + url + '" alt="thumb">');
-                    fmEditor.hideDialog();
-                }
-            });
-        });
-    });
-
-    // 清除缩略图
-    K('#thumb-clear').click(function() {
-        K('#thumb').val('');
-        K('#thumb-preview').html('<span class="af-thumb-text">图片</span>');
-    });
 });
 </script>
+<?php endif; ?>
+<script><?php echo \qbcms\Core\MediaPicker::pickerJS(); ?></script>
 
 <script>
 // 草稿按钮处理（与编辑器无关，独立运行）

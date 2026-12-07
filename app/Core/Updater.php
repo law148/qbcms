@@ -32,10 +32,16 @@ class Updater
     private $lockFile;
     /** 最近一次错误信息 */
     private $lastError = '';
-    /** 本次升级新增的文件（原目标不存在，回滚时需移除） */
+/** 本次升级新增的文件（原目标不存在，回滚时需移除） */
     private $addedFiles = [];
 
-    /** 默认禁止覆盖的路径（相对项目根，目录带尾斜杠） */
+    /** 站点实际后台目录名（取自 config.php 的 ADMIN_DIR；空串表示无法确定） */
+    private $adminDir = 'admin';
+
+    /** 本次升级的非致命提示（随升级结果返回给界面） */
+    private $warnings = [];
+
+/** 默认禁止覆盖的路径（相对项目根，目录带尾斜杠） */
     private $defaultExclude = [
         'config.php',
         'uploads/',
@@ -47,11 +53,139 @@ class Updater
         '.git/',
     ];
 
+    /**
+     * 受保护清单中的例外（相对项目根，目录带尾斜杠）
+     *
+     * 这些路径虽位于受保护前缀之下，但属引擎自带、随发布包分发、必须允许升级覆盖/删除的资源，
+     * 与发布构建规则（release.py 的 unprotected_prefix）保持一致。
+     * static/member/ 为会员中心模板（MEMBER_TEMPLATE_PATH），由引擎维护，不属于主题或静态化产物。
+     * static/detail/ 为详情页公共资源（默认主题的文章 / 模型详情页引用），同为引擎自带资源。
+     */
+    private $defaultUnprotect = [
+        'static/member/',
+        'static/detail/',
+    ];
+
     public function __construct() {
         $this->root = dirname(__DIR__, 2);
         $root = (defined('CACHE_PATH') && CACHE_PATH !== '') ? CACHE_PATH : $this->root . DIRECTORY_SEPARATOR . 'cache';
         $this->workRoot = rtrim($root, '/\\') . DIRECTORY_SEPARATOR . 'updater';
         $this->lockFile = $this->workRoot . DIRECTORY_SEPARATOR . 'upgrade.lock';
+        $this->adminDir = $this->resolveAdminDir();
+    }
+
+    /**
+     * 解析站点实际后台目录名
+     *
+     * 更新包清单里的后台路径固定写作 admin/...，而站点后台目录可由 config.php 的 ADMIN_DIR
+     * 改名（如 rdgl、manage）。若不做映射，升级会把新文件写进一个凭空新建的 admin/ 目录，
+     * 而站点实际后台仍是旧代码。这里给出权威目录名，供 mapRel() 映射使用。
+     *
+     * @return string 规范化后的单层目录名；无法确定时返回空串（映射阶段将显式中止升级）
+     */
+    private function resolveAdminDir() {
+        $dir = '';
+        if (defined('ADMIN_DIR') && ADMIN_DIR !== null && ADMIN_DIR !== '') {
+            $dir = (string)ADMIN_DIR;
+        } elseif (is_dir($this->root . DIRECTORY_SEPARATOR . 'admin')) {
+            $dir = 'admin';
+        }
+        $dir = trim(str_replace('\\', '/', $dir), "/ \t\n\r\0\x0B");
+        // 只接受单层目录名：不含路径分隔符、不含 .. 逃逸、不是盘符
+        if ($dir === '' || strpos($dir, '..') !== false || strpos($dir, '/') !== false || preg_match('/^[A-Za-z]:$/', $dir)) {
+            return '';
+        }
+        return $dir;
+    }
+
+    /**
+     * 站点实际后台目录名（空串表示无法确定）
+     */
+    public function getAdminDir() {
+        return $this->adminDir;
+    }
+
+    /**
+     * 把更新包内的相对路径映射为站点实际目标路径
+     *
+     * 更新包清单里的后台路径固定写作 admin/...，而站点后台目录可由 config.php 的 ADMIN_DIR
+     * 改名（rdgl、manage 等）。映射只替换首层目录名，其余保持不变：
+     * 包内路径（pkgRel）始终用于读取解压产物，目标路径（destRel）用于备份与写入。
+     *
+     * 无法确定后台目录名、或 ADMIN_DIR 指向的目录实际不存在时，一旦清单涉及 admin/ 下的
+     * 文件就显式中止，绝不静默写出一个凭空新建的 admin/ 目录。
+     *
+     * @param string $pkgRel 包内相对路径（已规范化）
+     * @return string 站点内目标相对路径
+     */
+    private function mapRel($pkgRel) {
+        if (strpos($pkgRel, 'admin/') !== 0) {
+            return $pkgRel;
+        }
+        if ($this->adminDir === '') {
+            throw new \RuntimeException(
+                '无法确定站点后台目录名（config.php 中 ADMIN_DIR 缺失或非法），'
+                . '更新包需要修改 admin/ 下的文件，已中止升级；请先修正 config.php 的 ADMIN_DIR 后重试'
+            );
+        }
+        if ($this->adminDir !== 'admin' && !is_dir($this->root . DIRECTORY_SEPARATOR . $this->adminDir)) {
+            throw new \RuntimeException(
+                '站点后台目录 ' . $this->adminDir . '/ 不存在（config.php 的 ADMIN_DIR 与实际目录不符），已中止升级'
+            );
+        }
+        if ($this->adminDir !== 'admin') {
+            $note = '站点后台目录已改名为 ' . $this->adminDir . '/，更新包中的 admin/ 路径已自动映射';
+            if (!in_array($note, $this->warnings, true)) {
+                $this->warnings[] = $note;
+            }
+        }
+        return $this->adminDir . substr($pkgRel, strlen('admin'));
+    }
+
+    /**
+     * 本次升级的非致命提示
+     * @return array
+     */
+    public function getWarnings() {
+        return $this->warnings;
+    }
+
+    /**
+     * 追加一条非致命提示（自动去重）
+     *
+     * B1/B3 在升级收尾阶段产生的提示统一经此入口写入，避免同一句重复出现。
+     *
+     * @param string $message 提示文本
+     */
+    private function noteWarning($message) {
+        $message = (string)$message;
+        if ($message === '' || in_array($message, $this->warnings, true)) {
+            return;
+        }
+        $this->warnings[] = $message;
+    }
+
+    /**
+     * 规范化相对路径是否落在插件目录 app/plugins/ 之下（B3）
+     *
+     * 插件目录属站点自管：核心升级包不得借 delete 清单删除插件内容，
+     * 其生命周期（安装/升级/停用/卸载）由 PluginManager 负责。
+     */
+    private function isPluginPath($rel) {
+        return strpos((string)$rel, 'app/plugins/') === 0;
+    }
+
+    /**
+     * 清单条目是否指向一个目录（B3）
+     *
+     * 核心升级只应处理清单里的单个文件：若目标相对路径在站点内已是一个存在的目录，
+     * 则视为目录级条目，跳过而非尝试覆盖/删除（覆盖会失败，删除会留下幽灵目录）。
+     */
+    private function isDirectoryEntry($destRel) {
+        if ($destRel === '') {
+            return false;
+        }
+        return is_dir($this->root . DIRECTORY_SEPARATOR . $destRel);
     }
 
     /**
@@ -107,8 +241,13 @@ class Updater
      * @param bool $force 强制刷新（手工点击“立即检查”时 true）
      * @return array ['success'=>bool, 'cached'=>bool, 'message'=>string, 'data'=>array]
      */
-    public function check($force = false) {
+public function check($force = false, $versionOverride = null) {
         $this->lastError = '';
+
+        // 显式指定版本号（升级后校准）时跳过节流，直接联网核对
+        if ($versionOverride !== null && $versionOverride !== '') {
+            $force = true;
+        }
 
         // 降频控制：默认 24 小时一次，可配置 update_check_interval
         $interval = (int)site_config('update_check_interval', '86400');
@@ -130,10 +269,16 @@ class Updater
             return ['success' => false, 'message' => '未配置更新服务器地址'];
         }
 
+        // 版本号以显式覆盖值为准：升级刚写完 config.php 时进程内 QBCMS_VERSION 仍是旧值，
+        // 若直接用常量核对会得到基于旧版本的结论，导致页面/侧栏残留过期的“可升级”提示
+        $clientVersion = ($versionOverride !== null && $versionOverride !== '')
+            ? (string)$versionOverride
+            : (defined('QBCMS_VERSION') ? QBCMS_VERSION : '1.0.0');
+
         // 组装请求参数（生产隐私：不发送管理员信息，仅版本与运行环境）
         $query = http_build_query([
             'product' => 'qbcms',
-            'version' => defined('QBCMS_VERSION') ? QBCMS_VERSION : '1.0.0',
+            'version' => $clientVersion,
             'php'     => PHP_VERSION,
             'db'      => defined('DB_TYPE') ? DB_TYPE : 'sqlite',
             'domain'  => isset($_SERVER['HTTP_HOST']) ? $_SERVER['HTTP_HOST'] : '',
@@ -182,12 +327,208 @@ class Updater
                 return $info;
             }
         }
-        return [
+return [
             'has_update' => false,
             'checked'    => false,
             'latest_version' => '0.0.0',
             'changelog'  => '',
         ];
+    }
+
+    /**
+     * 升级成功后即时校准“可用升级”状态
+     *
+     * 升级完成时可能存在两类过期状态，导致更新页的升级卡片与侧栏“新版本可用”角标
+     * 在升级成功后依然显示，必须再点一次“立即检查更新”才消失：
+     *   1) 检测缓存仍是升级前的结论（has_update=1、latest_version=旧版本）；
+     *   2) 进程内 QBCMS_VERSION 常量仍是升级前的旧值。
+     *
+     * 因此这里先按刚写入的新版本号在本地落地一份结论（即使无法联网也能立即正确），
+     * 再按该版本号强制联网复核一次（成功则覆盖为服务端真实结论，失败则保留本地校准）。
+     *
+     * @param string $newVersion 升级完成后的目标版本号
+     * @return array ['calibrated'=>bool, 'has_update'=>bool, 'latest_version'=>string, 'online'=>bool]
+     */
+    public function refreshAfterUpgrade($newVersion) {
+        $newVersion = trim((string)$newVersion);
+        if ($newVersion === '') {
+            return ['calibrated' => false, 'has_update' => false, 'latest_version' => '', 'online' => false];
+        }
+
+        // 1) 本地校准：最新版本至少是当前版本，并据此重算“是否仍有更新”
+        $prev = $this->getCachedInfo();
+        $prevLatest = isset($prev['latest_version']) ? (string)$prev['latest_version'] : '';
+        $latest = ($prevLatest !== '' && version_compare($prevLatest, $newVersion, '>='))
+            ? $prevLatest
+            : $newVersion;
+        $hasUpdate = version_compare($latest, $newVersion, '>') === true;
+        $info = [
+            'has_update'     => (bool)$hasUpdate,
+            'checked'        => true,
+            'latest_version' => $latest,
+            'changelog'      => $hasUpdate && isset($prev['changelog']) ? $prev['changelog'] : '',
+            'download_url'   => $hasUpdate && isset($prev['download_url']) ? $prev['download_url'] : '',
+            'package_md5'    => $hasUpdate && isset($prev['package_md5']) ? $prev['package_md5'] : '',
+        ];
+        $this->saveSetting('update_latest_info', json_encode($info, JSON_UNESCAPED_UNICODE));
+        $this->saveSetting('update_last_check_result', $hasUpdate ? '1' : '0');
+
+        // 2) 联网复核：以新版本号为核对基准（进程内 QBCMS_VERSION 仍是旧值），
+        //    成功则覆盖为服务端真实结论；失败保留上面的本地校准结果
+        $result = $this->check(true, $newVersion);
+        $online = !empty($result['success']) && empty($result['cached']);
+        if ($online && isset($result['data']) && is_array($result['data'])) {
+            $info = array_merge($info, $result['data']);
+        }
+
+        return [
+            'calibrated'     => true,
+            'has_update'     => !empty($info['has_update']),
+            'latest_version' => isset($info['latest_version']) ? (string)$info['latest_version'] : $newVersion,
+            'online'         => $online,
+        ];
+    }
+
+    /* ================================================================
+     * 一（附）、版本序列与升级路径（逐级升级 / 直接升最新版 双入口）
+     * ================================================================ */
+
+    /**
+     * 从检测结果中取出服务端版本序列（不联网）
+     *
+     * 服务端 config.json 的 versions 数组每项形如：
+     *   {version, package_file, package_md5, release_date, min_version, db}
+     * check.php 会在响应里为每项补上 download_url（与单版本响应同源构造）。
+     * 老旧服务端 / 旧缓存没有该字段时返回空数组，调用方回退到单版本行为。
+     *
+     * @param array|null $info 检测结果；为 null 时读本地缓存
+     * @return array 规范化后的序列（按版本号升序；字段不完整或版本号形态非法的项被忽略）
+     */
+    public function getVersionSequence($info = null) {
+        if ($info === null) {
+            $info = $this->getCachedInfo();
+        }
+        if (!is_array($info) || empty($info['versions']) || !is_array($info['versions'])) {
+            return [];
+        }
+        $list = [];
+        foreach ($info['versions'] as $item) {
+            if (!is_array($item) || empty($item['version'])) {
+                continue;
+            }
+            $ver = trim((string)$item['version']);
+            // 版本号形态强校验：只接受数字与点，避免把服务端的异常串当版本号使用
+            if ($ver === '' || !preg_match('/^[0-9]+(?:\.[0-9]+)*$/', $ver)) {
+                continue;
+            }
+            $list[$ver] = [
+                'version'      => $ver,
+                'package_file' => isset($item['package_file']) ? (string)$item['package_file'] : '',
+                'package_md5'  => isset($item['package_md5']) ? strtolower(trim((string)$item['package_md5'])) : '',
+                'download_url' => isset($item['download_url']) ? (string)$item['download_url'] : '',
+                'release_date' => isset($item['release_date']) ? (string)$item['release_date'] : '',
+                'min_version'  => isset($item['min_version']) ? trim((string)$item['min_version']) : '',
+                'db'           => array_key_exists('db', $item) ? $item['db'] : null,
+            ];
+        }
+        if (empty($list)) {
+            return [];
+        }
+        uksort($list, 'version_compare');
+        return array_values($list);
+    }
+
+    /**
+     * 计算从 $from 升到 $to 的逐步升级路径
+     *
+     * 规则（全部取自服务端序列，不虚构任何版本号）：
+     *   - 只取序列中 version > $from 且 <= $to 的项，按版本升序；
+     *   - 链路必须连续：每一步的 min_version 必须 <= 上一步版本（首步则 <= $from），
+     *     不满足即视为该步不可达，路径在此截断（宁可少给，不给不可达的步骤）；
+     *   - 每一项必须同时具备可下载地址与 md5，否则视为不可用并截断。
+     *
+     * @param string|null $from 起始版本；空则取当前 QBCMS_VERSION
+     * @param string|null $to   目标版本；空则取序列最大版本
+     * @return array 逐步路径；无需升级或不可达时返回空数组
+     */
+    public function computeUpgradePath($from = null, $to = null) {
+        $from = ($from === null || $from === '')
+            ? (defined('QBCMS_VERSION') ? QBCMS_VERSION : '1.0.0')
+            : (string)$from;
+        $all = $this->getVersionSequence();
+        if (empty($all)) {
+            return [];
+        }
+        if ($to === null || $to === '') {
+            $last = end($all);
+            $to = $last['version'];
+        }
+        $to = (string)$to;
+
+        $path = [];
+        $prev = $from;
+        foreach ($all as $step) {
+            if (version_compare($step['version'], $from, '<=')) {
+                continue;
+            }
+            if (version_compare($step['version'], $to, '>')) {
+                break;
+            }
+            if ($step['min_version'] !== '' && version_compare($step['min_version'], $prev, '>')) {
+                break; // 链路断裂：该步无法从上一版直接到达
+            }
+            if ($step['download_url'] === '' || $step['package_md5'] === '') {
+                break; // 缺少可下载地址或校验值，整条路径到此为止
+            }
+            $path[] = $step;
+            $prev = $step['version'];
+        }
+        return $path;
+    }
+
+    /**
+     * 直接升级到最新版是否可行
+     *
+     * 直升 = 一次性应用最新的累积升级包，故只要求该包的最小前置版本 <= 当前版本；
+     * 当前版本低于该下限时（例如跨越了非累积区间），只能走逐级升级。
+     *
+     * @param string|null $from 当前版本；空则取 QBCMS_VERSION
+     * @return bool
+     */
+    public function canUpgradeDirect($from = null) {
+        $from = ($from === null || $from === '')
+            ? (defined('QBCMS_VERSION') ? QBCMS_VERSION : '1.0.0')
+            : (string)$from;
+        $all = $this->getVersionSequence();
+        if (empty($all)) {
+            return false;
+        }
+        $last = end($all);
+        if ($last['download_url'] === '' || $last['package_md5'] === '') {
+            return false;
+        }
+        if ($last['min_version'] !== '' && version_compare($last['min_version'], $from, '>')) {
+            return false;
+        }
+        return version_compare($last['version'], $from, '>');
+    }
+
+    /**
+     * 按版本号从序列中取单步（供服务端侧核对客户端提交的目标版本）
+     * @param string $version
+     * @return array|null
+     */
+    public function getVersionStep($version) {
+        $version = trim((string)$version);
+        if ($version === '') {
+            return null;
+        }
+        foreach ($this->getVersionSequence() as $step) {
+            if ($step['version'] === $version) {
+                return $step;
+            }
+        }
+        return null;
     }
 
     /* ================================================================
@@ -197,11 +538,12 @@ class Updater
     /**
      * 执行在线升级（安装前自动备份，失败自动回滚）
      *
-     * @param array $opts 升级选项：
+* @param array $opts 升级选项：
      *   - version      目标版本号（必须与包内 manifest.version 一致）
      *   - download_url 更新包下载地址
      *   - package_md5  更新包 MD5
-     * @return array ['success'=>bool, 'message'=>string, 'backup_dir'=>string, 'rollback'=>string]
+     * @return array ['success'=>bool, 'message'=>string, 'backup_dir'=>string,
+     *                'rollback'=>string, 'warnings'=>array]
      */
     public function install(array $opts) {
         $this->lastError = '';
@@ -216,9 +558,13 @@ class Updater
 
         $this->log('install', 'running', '开始升级，目标版本 ' . $targetVersion, $targetVersion);
 
-        try {
-            // 1. 锁与前置检查
+try {
+            // 1. 锁与前置检查（原子锁：重复点击/并发升级时只有一个请求能进入）
             $this->acquireLock();
+            // 进程异常终止（fatal）时兜底释放锁，避免升级锁残留导致后续升级被误判为“进行中”
+            register_shutdown_function(function () {
+                $this->releaseLock();
+            });
 
             // 2. 创建任务与备份目录
             $ts = date('Ymd_His');
@@ -242,8 +588,10 @@ class Updater
             $extractDir = $this->taskDir . DIRECTORY_SEPARATOR . 'extract';
             $this->mkdir($extractDir);
             $this->unzip($zipFile, $extractDir);
-            $manifest = $this->parseManifest($extractDir);
+$manifest = $this->parseManifest($extractDir);
             $this->validateManifest($manifest, $targetVersion);
+            // 4.1 预校验清单路径：后台目录改名/失配在此显式中止，早于数据库备份
+            $this->precheckManifestPaths($manifest);
 
             // 5. 数据库备份（升级前必须成功，否则中止）
             $this->backupDatabase();
@@ -251,28 +599,37 @@ class Updater
             // 6. 覆盖文件（先备份旧文件）
             $this->applyManifest($manifest, $extractDir);
 
-            // 7. 执行增量 SQL
+// 7. 执行增量 SQL
             $this->runSqlScripts($manifest, $extractDir);
+
+            // 7.1 数据迁移（幂等）：业务权限键补齐 + 旧插件登记清理（v1.6.0 起）
+            $this->runDataMigrations($manifest['version']);
 
             // 8. 清缓存
             $cleared = $this->clearCaches();
 
-            // 9. 更新版本号
+// 9. 更新版本号
             $this->writeVersion($manifest['version']);
 
-            // 9.5 补齐目录防护文件（老版本升级后补充 uploads/web.config 等，幂等不覆盖）
-            $this->ensureProtectFiles();
+            // 9.2 归档本次升级的 SQL 脚本：成功后移入 data/backup/，失败则保留在原任务目录
+            $this->archiveSqlScripts($manifest, $extractDir);
+
+            // 9.1 对齐插件（B1）：核心升级覆盖了插件资源后重扫并对齐权限，提示待升级插件
+            $pluginSync = $this->syncPluginsAfterUpgrade($manifest['version']);
+            $this->appendPluginSyncWarnings($pluginSync);
 
             // 10. 完成
             $this->cleanupOldTasks();
             $this->releaseLock();
             $this->log('install', 'success', '升级完成，已清除缓存 ' . $cleared . ' 个文件', $manifest['version']);
 
-            return [
+return [
                 'success'    => true,
                 'message'    => '升级成功：已更新至 v' . $manifest['version'] . '（清缓存 ' . $cleared . ' 个文件）',
                 'backup_dir' => $this->backupDir,
                 'rollback'   => '',
+                'warnings'   => $this->warnings,
+                'plugin_sync' => $pluginSync,
             ];
         } catch (\Throwable $e) {
             $this->lastError = $e->getMessage();
@@ -284,7 +641,72 @@ class Updater
                 'message'    => '升级失败：' . $e->getMessage(),
                 'backup_dir' => $this->backupDir,
                 'rollback'   => $rollbackMsg,
+                'warnings'   => $this->warnings,
             ];
+        }
+    }
+
+/**
+     * 核心升级完成后对齐插件（B1）
+     *
+     * 升级包会整树覆盖 app/plugins/ 下的内置插件资源（文件级 replace，见 B3 规则），
+     * 但插件表里记录的 installed_version 与 RBAC 权限节点不会自动随之更新。这里在升级
+     * 收尾阶段交由 PluginManager::syncAfterCoreUpgrade() 重扫并对齐，并把「磁盘版本高于
+     * 已装版本」的插件提示给界面，由用户在插件管理页逐一手动确认升级（含数据迁移）。
+     *
+     * 全程容错：插件管理组件缺失、实例化或同步异常都只记入 warnings，绝不影响升级结果。
+     *
+     * @param string $newVersion 升级后的核心版本号（用于日志与提示）
+     * @return array|null 同步摘要；无法执行或异常时返回 null
+     */
+    public function syncPluginsAfterUpgrade($newVersion = '') {
+        $managerFile = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'Core' . DIRECTORY_SEPARATOR . 'PluginManager.php';
+
+        // 类不存在时尝试按文件路径兜底加载（运行环境未注册自动加载器时）
+        if (!class_exists('\\qbcms\\Core\\PluginManager') && is_file($managerFile)) {
+            require_once $managerFile;
+        }
+        if (!class_exists('\\qbcms\\Core\\PluginManager')
+            || !method_exists('\\qbcms\\Core\\PluginManager', 'syncAfterCoreUpgrade')) {
+            return null;
+        }
+
+        try {
+            $manager = new \qbcms\Core\PluginManager();
+            $summary = $manager->syncAfterCoreUpgrade();
+            $this->log('plugin_sync', 'success', '核心升级至 ' . (string)$newVersion . ' 后已重扫并对齐插件', (string)$newVersion);
+            return $summary;
+        } catch (\Throwable $e) {
+            $this->noteWarning('插件对齐未执行：' . $e->getMessage());
+            $this->log('plugin_sync', 'failed', '插件对齐失败：' . $e->getMessage(), (string)$newVersion);
+            return null;
+        }
+    }
+
+    /**
+     * 把插件对齐摘要转成界面可读提示（B1）
+     *
+     * @param array|null $summary syncPluginsAfterUpgrade() 的返回值
+     */
+    private function appendPluginSyncWarnings($summary) {
+        if (!is_array($summary)) {
+            return;
+        }
+        $resynced = isset($summary['resynced']) ? (int)$summary['resynced'] : 0;
+        if ($resynced > 0) {
+            $this->noteWarning('核心升级后已重扫插件，并同步 ' . $resynced . ' 个已启用插件的权限节点');
+        }
+        $need = (isset($summary['need_upgrade']) && is_array($summary['need_upgrade'])) ? $summary['need_upgrade'] : [];
+        if (!empty($need)) {
+            $names = [];
+            foreach ($need as $name => $info) {
+                $names[] = $name . ' v' . (isset($info['disk_version']) ? $info['disk_version'] : '?');
+            }
+            $this->noteWarning('以下插件磁盘版本高于已装版本，请到插件管理页确认升级：' . implode('、', $names));
+        }
+        $errors = (isset($summary['errors']) && is_array($summary['errors'])) ? $summary['errors'] : [];
+        foreach ($errors as $err) {
+            $this->noteWarning('插件权限同步失败：' . $err);
         }
     }
 
@@ -437,6 +859,27 @@ class Updater
         }
     }
 
+/**
+     * 升级前预校验清单路径（后台目录改名映射）
+     *
+     * 在备份数据库之前执行：后台目录名无法确定或与实际目录不符时，这里就显式中止，
+     * 避免为一个路径配置问题付出「整库 dump 后再回滚」的代价。
+     */
+    private function precheckManifestPaths(array $manifest) {
+        foreach ($manifest['replace'] as $item) {
+            $rel = (is_array($item) && !empty($item['path'])) ? $this->normalizeRel((string)$item['path']) : '';
+            if ($rel !== '') {
+                $this->mapRel($rel);
+            }
+        }
+        foreach ($manifest['delete'] as $item) {
+            $rel = $this->normalizeRel((string)$item);
+            if ($rel !== '') {
+                $this->mapRel($rel);
+            }
+        }
+    }
+
     /**
      * 按 manifest 覆盖/删除文件（先备份旧文件到 backupDir/files）
      */
@@ -447,56 +890,109 @@ class Updater
         }
         $filesBackupRoot = $this->backupDir . DIRECTORY_SEPARATOR . 'files';
 
-        // ---- 覆盖 ----
+// ---- 覆盖 ----
+        $pluginReplaceCount = 0;
+        $dirReplaceSkipped = 0;
         foreach ($manifest['replace'] as $item) {
             if (!is_array($item) || empty($item['path'])) {
                 continue;
             }
-            $rel = $this->normalizeRel((string)$item['path']);
-            $this->assertSafeRel($rel);
-            $this->assertNotExcluded($rel, $exclude);
+            $pkgRel = $this->normalizeRel((string)$item['path']);
+            $this->assertSafeRel($pkgRel);
+            $this->assertNotExcluded($pkgRel, $exclude);
+            // 后台目录可能被 ADMIN_DIR 改名：包内路径取文件，目标路径落到实际目录
+            $destRel = $this->mapRel($pkgRel);
+            if ($destRel !== $pkgRel) {
+                $this->assertSafeRel($destRel);
+                $this->assertNotExcluded($destRel, $exclude);
+            }
 
-            $src = $extractDir . DIRECTORY_SEPARATOR . $rel;
+            $src = $extractDir . DIRECTORY_SEPARATOR . $pkgRel;
             if (!is_file($src)) {
-                throw new \RuntimeException('更新包缺少文件：' . $rel);
+                throw new \RuntimeException('更新包缺少文件：' . $pkgRel);
             }
             if (!empty($item['md5']) && strtolower(md5_file($src)) !== strtolower((string)$item['md5'])) {
-                throw new \RuntimeException('更新包文件校验失败：' . $rel);
+                throw new \RuntimeException('更新包文件校验失败：' . $pkgRel);
             }
 
-            $dest = $this->root . DIRECTORY_SEPARATOR . $rel;
+            // B3②：目录级条目一律跳过（核心升级只覆盖清单中的单个文件）
+            if ($this->isDirectoryEntry($destRel)) {
+                $dirReplaceSkipped++;
+                continue;
+            }
+
+            // B3③：插件目录内的文件级覆盖允许执行（内置插件资源随核心分发），
+            // 升级完成后由 B1 统一重扫对齐，这里仅计数用于收尾提示。
+            if ($this->isPluginPath($destRel)) {
+                $pluginReplaceCount++;
+            }
+
+            $dest = $this->root . DIRECTORY_SEPARATOR . $destRel;
             if (is_file($dest)) {
-                $this->backupOneFile($dest, $rel, $filesBackupRoot);
+                $this->backupOneFile($dest, $destRel, $filesBackupRoot);
             } else {
-                $this->addedFiles[] = $rel;
+                $this->addedFiles[] = $destRel;
             }
             $this->mkdir(dirname($dest));
             if (!@copy($src, $dest)) {
-                throw new \RuntimeException('文件写入失败（请检查目标目录写权限）：' . $rel);
+                throw new \RuntimeException('文件写入失败（请检查目标目录写权限）：' . $destRel);
             }
         }
+if ($dirReplaceSkipped > 0) {
+            $this->noteWarning('更新包覆盖清单含 ' . $dirReplaceSkipped . ' 个目录级条目，核心升级只覆盖单个文件，已全部跳过');
+        }
+        if ($pluginReplaceCount > 0) {
+            $this->noteWarning('更新包覆盖了 ' . $pluginReplaceCount . ' 个插件目录内的文件，升级完成后将自动重扫并提示需要升级的插件');
+        }
+
         // 持久化新增文件清单（升级成功后手动回滚同样可清除）
         @file_put_contents(
             $this->backupDir . DIRECTORY_SEPARATOR . 'added_files.json',
             json_encode(array_values(array_unique($this->addedFiles)))
         );
 
-        // ---- 删除 ----
-        foreach ($manifest['delete'] as $rel) {
-            $rel = $this->normalizeRel((string)$rel);
-            if ($rel === '') {
+// ---- 删除 ----
+        $pluginDeleteSkipped = 0;
+        $dirDeleteSkipped = 0;
+        foreach ($manifest['delete'] as $item) {
+            $pkgRel = $this->normalizeRel((string)$item);
+            if ($pkgRel === '') {
                 continue;
             }
-            $this->assertSafeRel($rel);
-            $this->assertNotExcluded($rel, $exclude);
+            $this->assertSafeRel($pkgRel);
+            $this->assertNotExcluded($pkgRel, $exclude);
+            // 同覆盖：后台目录改名后，删除也要落到站点实际目录
+            $destRel = $this->mapRel($pkgRel);
+            if ($destRel !== $pkgRel) {
+                $this->assertSafeRel($destRel);
+                $this->assertNotExcluded($destRel, $exclude);
+            }
 
-            $dest = $this->root . DIRECTORY_SEPARATOR . $rel;
+            // B3①：核心升级不删除插件目录内的内容（插件生命周期由 PluginManager 管理）
+            if ($this->isPluginPath($pkgRel) || $this->isPluginPath($destRel)) {
+                $pluginDeleteSkipped++;
+                continue;
+            }
+            // B3②：目录级删除项一律跳过（核心升级只删除清单中的单个文件）
+            if ($this->isDirectoryEntry($destRel)) {
+                $dirDeleteSkipped++;
+                continue;
+            }
+
+            $dest = $this->root . DIRECTORY_SEPARATOR . $destRel;
             if (is_file($dest)) {
-                $this->backupOneFile($dest, $rel, $filesBackupRoot);
+                $this->backupOneFile($dest, $destRel, $filesBackupRoot);
                 if (!@unlink($dest)) {
-                    throw new \RuntimeException('文件删除失败：' . $rel);
+                    throw new \RuntimeException('文件删除失败：' . $destRel);
                 }
             }
+        }
+
+        if ($pluginDeleteSkipped > 0) {
+            $this->noteWarning('更新包删除清单含 ' . $pluginDeleteSkipped . ' 个插件目录内的条目，插件目录属站点自管，已全部跳过');
+        }
+        if ($dirDeleteSkipped > 0) {
+            $this->noteWarning('更新包删除清单含 ' . $dirDeleteSkipped . ' 个目录级条目，核心升级只删除单个文件，已全部跳过');
         }
     }
 
@@ -527,24 +1023,30 @@ class Updater
 
     /**
      * 递归遍历目录，返回 [绝对路径 => 相对根目录路径]
+     *
+     * $baseDir 为镜像根目录：首层调用可省略（默认取 $dir），递归时必须原样传递；
+     * 否则相对路径会退化为「当前子目录内」的路径（历史上导致回滚文件被写到站点根）。
      */
-    private function fileIterator($dir) {
+    private function fileIterator($dir, $baseDir = null) {
         $result = [];
         if (!is_dir($dir)) {
             return $result;
+        }
+        if ($baseDir === null) {
+            $baseDir = $dir;
         }
         $dh = @opendir($dir);
         if (!$dh) {
             return $result;
         }
-        $baseLen = strlen(rtrim($dir, '/\\')) + 1;
+        $baseLen = strlen(rtrim($baseDir, '/\\')) + 1;
         while (($entry = readdir($dh)) !== false) {
             if ($entry === '.' || $entry === '..') {
                 continue;
             }
             $full = $dir . DIRECTORY_SEPARATOR . $entry;
             if (is_dir($full)) {
-                $result = array_merge($result, $this->fileIterator($full));
+                $result = array_merge($result, $this->fileIterator($full, $baseDir));
             } elseif (is_file($full)) {
                 $result[$full] = str_replace('\\', '/', substr($full, $baseLen));
             }
@@ -553,8 +1055,70 @@ class Updater
         return $result;
     }
 
+/**
+     * 升级后的幂等数据迁移（不依赖 install/ 脚本，随升级包自动执行）
+     *
+     * v1.6.0 起：① 为默认会员角色「普通会员」补齐业务权限键（apply / contribution），
+     * 避免升级后「我的应聘」「投稿」入口隐形；② 清理已退场「表单」插件（form）的登记记录。
+     * 逐项 try/catch：任一失败只记录警告，不中断升级主流程（幂等，可重复执行）。
+     *
+     * @param string $version 目标版本号
+     */
+    private function runDataMigrations($version) {
+        if (version_compare((string)$version, '1.6.0', '<')) {
+            return;
+        }
+
+        // ① 会员业务权限键补齐（只增不减；'*' 全权限角色跳过）
+        try {
+            $db    = Database::getInstance();
+            $table = $db->table('member_roles');
+            $roles = $db->fetchAll("SELECT * FROM {$table}");
+            foreach ($roles as $role) {
+                if ((string)$role['name'] !== '普通会员') {
+                    continue;
+                }
+                if ((string)$role['permissions'] === '*') {
+                    continue;
+                }
+                $perms = json_decode((string)$role['permissions'], true);
+                if (!is_array($perms)) {
+                    $perms = [];
+                }
+                $before = $perms;
+                foreach (['apply', 'contribution'] as $k) {
+                    if (!in_array($k, $perms, true)) {
+                        $perms[] = $k;
+                    }
+                }
+                if ($before !== $perms) {
+                    $db->update(
+                        'member_roles',
+                        ['permissions' => json_encode(array_values($perms), JSON_UNESCAPED_UNICODE)],
+                        'id = ?',
+                        [(int)$role['id']]
+                    );
+                    $this->log('install', 'success', '业务权限键补齐：' . $role['name'], (string)$version);
+                }
+            }
+        } catch (\Throwable $e) {
+            $this->warnings[] = '业务权限键补齐未完成：' . $e->getMessage();
+        }
+
+        // ② 旧「表单」插件登记清理（缺表或已清理时忽略）
+        try {
+            $db = Database::getInstance();
+            $db->delete('plugins', 'name = ?', ['form']);
+        } catch (\Throwable $e) {
+            $this->warnings[] = '旧插件登记清理跳过：' . $e->getMessage();
+        }
+    }
+
     /**
      * 执行增量 SQL 脚本（支持 {prefix} 占位符，兼容硬编码 qbcms_ 前缀的旧脚本）
+     *
+     * 支持双库同包：文件名含 .mysql. 的脚本只在 MySQL 站点执行，含 .sqlite. 的只在
+     * SQLite 站点执行；不带方言标记的脚本在两种库上都会执行。
      */
     private function runSqlScripts(array $manifest, $extractDir) {
         if (empty($manifest['db'])) {
@@ -564,8 +1128,17 @@ class Updater
         $prefix = defined('DB_PREFIX') ? DB_PREFIX : 'qbcms_';
 
         foreach ($manifest['db'] as $rel) {
-            $rel = $this->normalizeRel((string)$rel);
+$rel = $this->normalizeRel((string)$rel);
             $this->assertSafeRel($rel);
+            // 双库同包：按文件名方言标记跳过非本站数据库的脚本（.mysql. / .sqlite.）
+            $dbType = strtolower(defined('DB_TYPE') ? DB_TYPE : 'sqlite');
+            $base   = strtolower(basename($rel));
+            if (strpos($base, '.mysql.') !== false && $dbType !== 'mysql') {
+                continue;
+            }
+            if (strpos($base, '.sqlite.') !== false && $dbType === 'mysql') {
+                continue;
+            }
             $sqlFile = $extractDir . DIRECTORY_SEPARATOR . $rel;
             if (!is_file($sqlFile)) {
                 throw new \RuntimeException('更新包缺少 SQL 脚本：' . $rel);
@@ -601,6 +1174,57 @@ class Updater
     /**
      * 数据库备份（SQLite 复制文件；MySQL 纯 PDO 全量 dump，兼容禁用 exec 的环境）
      */
+    /**
+     * 归档本次升级使用的增量 SQL 脚本（仅升级成功后调用）
+     *
+     * 新包路径为 sql/，旧包兼容 db/；归档到 data/backup/upgrade_sql_<版本>_<任务时间戳>/，
+     * 使站点根目录与运行目录不再残留 SQL 目录，同时保留可追溯副本。
+     * 归档失败只记 warning，不影响已完成的升级。
+     */
+    private function archiveSqlScripts(array $manifest, $extractDir) {
+        $rels = isset($manifest['db']) && is_array($manifest['db']) ? $manifest['db'] : [];
+        if (empty($rels)) {
+            return;
+        }
+        $prefix = '';
+        foreach ($rels as $rel) {
+            $rel = $this->normalizeRel((string)$rel);
+            if (strpos($rel, 'sql/') === 0) {
+                $prefix = 'sql';
+                break;
+            }
+            if (strpos($rel, 'db/') === 0) {
+                $prefix = 'db';
+                break;
+            }
+        }
+        if ($prefix === '') {
+            return;
+        }
+        $src = $extractDir . DIRECTORY_SEPARATOR . $prefix;
+        if (!is_dir($src)) {
+            return;
+        }
+        $ts = $this->taskDir !== '' ? basename($this->taskDir) : date('Ymd_His');
+        $backupRoot = $this->root . DIRECTORY_SEPARATOR . 'data' . DIRECTORY_SEPARATOR . 'backup';
+        $dst = $backupRoot . DIRECTORY_SEPARATOR . 'upgrade_sql_' . (string)$manifest['version'] . '_' . $ts;
+        $suffix = 1;
+        while (is_dir($dst)) {
+            $dst = $backupRoot . DIRECTORY_SEPARATOR . 'upgrade_sql_' . (string)$manifest['version'] . '_' . $ts . '_' . $suffix;
+            $suffix++;
+        }
+        try {
+            $this->mkdir($backupRoot);
+            if (@rename($src, $dst)) {
+                $this->log('sql_archive', 'success', 'SQL 脚本已归档：' . $dst, (string)$manifest['version']);
+                return;
+            }
+            $this->noteWarning('SQL 脚本归档失败（rename 不可用），已保留原目录：' . $src);
+        } catch (\Throwable $e) {
+            $this->noteWarning('SQL 脚本归档失败：' . $e->getMessage() . '，已保留原目录：' . $src);
+        }
+    }
+
     private function backupDatabase() {
         $dbType = defined('DB_TYPE') ? DB_TYPE : 'sqlite';
         if ($dbType === 'sqlite') {
@@ -729,17 +1353,28 @@ class Updater
         }
     }
 
-    /**
-     * 清缓存：模板缓存、cache 根文件、OPcache
+/**
+     * 清缓存：页面缓存（tpl/ + slider/ + tag/）、cache 根文件、OPcache
+     *
+     * 注意必须覆盖 cache/slider 与 cache/tag 子目录：轮播数据缓存（TTL 1 小时）里保存着
+     * 子项链接与标题，仅清 tpl/ 会导致升级后前台仍命中旧的错误链接缓存。
+     *
      * @return int 清理的文件数
      */
     public function clearCaches() {
         $cleared = 0;
         $cacheBase = (defined('CACHE_PATH') && CACHE_PATH !== '') ? CACHE_PATH : $this->root . '/cache';
 
-        // tpl/ 模板缓存
-        if (is_dir($cacheBase . DIRECTORY_SEPARATOR . 'tpl')) {
-            foreach (glob($cacheBase . DIRECTORY_SEPARATOR . 'tpl' . DIRECTORY_SEPARATOR . '*.html') ?: [] as $file) {
+        // 页面缓存：口径以 Controller::cacheDomains() 为唯一来源（tpl/、slider/、tag/）
+        $pageCacheDirs = class_exists('\qbcms\Core\Controller')
+            ? Controller::pageCacheDirs()
+            : ['tpl' => '*.html', 'slider' => '*.json', 'tag' => '*.html'];
+        foreach ($pageCacheDirs as $sub => $pattern) {
+            $dir = $cacheBase . DIRECTORY_SEPARATOR . $sub;
+            if (!is_dir($dir)) {
+                continue;
+            }
+            foreach (glob($dir . DIRECTORY_SEPARATOR . $pattern) ?: [] as $file) {
                 if (is_file($file) && @unlink($file)) {
                     $cleared++;
                 }
@@ -804,6 +1439,7 @@ class Updater
         curl_setopt($ch, CURLOPT_TIMEOUT, 300);
         curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 15);
         curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+        CaStore::applyCurl($ch);
         curl_setopt($ch, CURLOPT_USERAGENT, 'QBCMS-Updater/' . (defined('QBCMS_VERSION') ? QBCMS_VERSION : '1.0.0'));
         $fp = @fopen($targetFile, 'wb');
         if (!$fp) {
@@ -815,21 +1451,6 @@ class Updater
         $errno = curl_errno($ch);
         $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
 
-        // 本地测试环境 SSL 证书验证失败时自动降级
-        if ($ok === false && $errno > 0) {
-            $err = curl_error($ch);
-            if ($err !== '' && stripos($err, 'SSL certificate') !== false) {
-                curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-                rewind($fp);
-                ftruncate($fp, 0);
-                $ok = curl_exec($ch);
-                $errno = curl_errno($ch);
-                $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-                if ($ok !== false && $code < 400) {
-                    Log::record('update', 'download', 0, '', [], 'warning: SSL证书验证失败，已降级为不验证（本地测试环境）');
-                }
-            }
-        }
 
         if (PHP_VERSION_ID < 80000) {
             curl_close($ch); // PHP 8.0+ 自动释放，显式调用在 8.5 已废弃
@@ -859,7 +1480,7 @@ class Updater
                 'max_redirects'   => 5,
                 'user_agent'      => 'QBCMS-Updater/' . (defined('QBCMS_VERSION') ? QBCMS_VERSION : '1.0.0'),
             ],
-            'ssl' => ['verify_peer' => true, 'verify_peer_name' => true],
+            'ssl' => CaStore::streamOptions(),
         ]);
         $in = @fopen($url, 'rb', false, $ctx);
         if (!$in) {
@@ -895,21 +1516,11 @@ class Updater
             curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, $timeout);
             curl_setopt($ch, CURLOPT_TIMEOUT, $timeout);
             curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+            CaStore::applyCurl($ch);
             curl_setopt($ch, CURLOPT_USERAGENT, 'QBCMS-Updater/' . (defined('QBCMS_VERSION') ? QBCMS_VERSION : '1.0.0'));
             $body = curl_exec($ch);
             $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
             $err = curl_error($ch);
-
-            // 本地测试环境 SSL 证书验证失败时自动降级（不重试则生产环境正常验证）
-            if ($body === false && $err !== '' && stripos($err, 'SSL certificate') !== false) {
-                curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-                $body = curl_exec($ch);
-                $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-                $err = curl_error($ch);
-                if ($body !== false && $code < 400) {
-                    Log::record('update', 'check', 0, '', [], 'warning: SSL证书验证失败，已降级为不验证（本地测试环境）');
-                }
-            }
 
             if (PHP_VERSION_ID < 80000) {
                 curl_close($ch); // PHP 8.0+ 自动释放，显式调用在 8.5 已废弃
@@ -926,6 +1537,7 @@ class Updater
                 'follow_location' => 1,
                 'user_agent' => 'QBCMS-Updater/' . (defined('QBCMS_VERSION') ? QBCMS_VERSION : '1.0.0'),
             ],
+            'ssl' => CaStore::streamOptions(),
         ]);
         $body = @file_get_contents($url, false, $ctx);
         if ($body === false) {
@@ -974,8 +1586,12 @@ class Updater
         $zip->close();
     }
 
-    /**
-     * 获取锁（同目录存在其他任务时拒绝并发）
+/**
+     * 获取升级锁（原子创建；已有活跃锁时拒绝并发）
+     *
+     * 先用 isLocked() 清理超过 30 分钟的残留锁并快速给出友好提示，再用 fopen('x')
+     * 原子创建锁文件：文件已存在时创建失败，从而消除 isLocked() + file_put_contents()
+     * 之间「先检查后写入」的 TOCTOU 竞态——重复点击或两个请求并发时只有一个能进入。
      */
     private function acquireLock() {
         if (!is_dir($this->workRoot)) {
@@ -985,12 +1601,21 @@ class Updater
         if ($locked !== false) {
             throw new \RuntimeException($locked);
         }
-        if (@file_put_contents($this->lockFile, json_encode([
-            'time'    => time(),
-            'version' => defined('QBCMS_VERSION') ? QBCMS_VERSION : '',
-        ])) === false) {
+        $fp = @fopen($this->lockFile, 'x');
+        if ($fp === false) {
+            // 已被并发请求抢先创建 → 与 isLocked() 同口径拒绝；否则判定为目录不可写
+            if (file_exists($this->lockFile)) {
+                throw new \RuntimeException('已有升级任务正在进行，请等待完成或 30 分钟后重试');
+            }
             throw new \RuntimeException('无法创建升级锁文件（cache 目录不可写）');
         }
+        @fwrite($fp, json_encode([
+            'time'    => time(),
+            'version' => defined('QBCMS_VERSION') ? QBCMS_VERSION : '',
+            'pid'     => function_exists('getmypid') ? getmypid() : 0,
+        ]));
+        @fflush($fp);
+        @fclose($fp);
     }
 
     /**
@@ -1082,8 +1707,15 @@ class Updater
 
     /**
      * 校验路径不在排除清单中
-     */
+*/
     private function assertNotExcluded($rel, array $exclude) {
+        // 受保护清单的例外优先放行（引擎自带，允许升级覆盖/删除）
+        foreach ($this->defaultUnprotect as $un) {
+            $un = str_replace('\\', '/', (string)$un);
+            if ($un !== '' && strpos($rel, $un) === 0) {
+                return;
+            }
+        }
         foreach ($exclude as $ex) {
             $ex = str_replace('\\', '/', $ex);
             if ($ex === '' || $ex[0] === '#') {
@@ -1147,25 +1779,6 @@ class Updater
             }
         } catch (\Throwable $e) {
             // 忽略：settings 不可用时仅影响缓存类功能
-        }
-    }
-
-    /**
-     * 补齐目录防护文件（IIS + Apache 双兼容）
-     * 与 install/index.php 的 $protectFiles 保持一致；老版本升级后补齐 uploads/web.config 等，
-     * 幂等：已存在则不覆盖。
-     */
-    private function ensureProtectFiles() {
-        $protectFiles = [
-            $this->root . '/data/.htaccess' => "# 禁止直接 HTTP 访问 data/ 目录下任何文件\n<IfModule mod_authz_core.c>\n    Require all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\n    Order deny,allow\n    Deny from all\n</IfModule>\n",
-            $this->root . '/data/web.config' => "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<configuration>\n  <system.webServer>\n    <security>\n      <requestFiltering>\n        <fileExtensions allowUnlisted=\"true\">\n          <add fileExtension=\".db\" allowed=\"false\" />\n          <add fileExtension=\".sql\" allowed=\"false\" />\n          <add fileExtension=\".zip\" allowed=\"false\" />\n          <add fileExtension=\".db-journal\" allowed=\"false\" />\n          <add fileExtension=\".sqlite\" allowed=\"false\" />\n          <add fileExtension=\".sqlite3\" allowed=\"false\" />\n        </fileExtensions>\n        <hiddenSegments>\n          <add segment=\"logs\" />\n          <add segment=\"backup\" />\n        </hiddenSegments>\n      </requestFiltering>\n    </security>\n  </system.webServer>\n</configuration>\n",
-            $this->root . '/uploads/.htaccess' => "# 禁止在 uploads 目录执行 PHP 等脚本\n<IfModule mod_php.c>\n    php_flag engine off\n</IfModule>\n<FilesMatch \"\\.(php|php[3457]|phtml|phar|pht|pl|py|jsp|sh|bat|cmd|cgi|asp|aspx)$\">\n    <IfModule mod_authz_core.c>\n        Require all denied\n    </IfModule>\n    <IfModule !mod_authz_core.c>\n        Order deny,allow\n        Deny from all\n    </IfModule>\n</FilesMatch>\n",
-            $this->root . '/uploads/web.config' => "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- uploads 安全加固：Rewrite 拦截脚本请求，静态资源正常访问 -->\n<configuration>\n  <system.webServer>\n    <!-- 1. 禁止目录浏览，防止 ?dir=2026 式遍历 -->\n    <directoryBrowse enabled=\"false\" />\n\n    <!-- 2. URL Rewrite 拦截上传目录内的脚本请求 -->\n    <rewrite>\n      <rules>\n        <rule name=\"BlockScriptsInUploads\" stopProcessing=\"true\">\n          <match url=\".*\" />\n          <conditions>\n            <add input=\"{REQUEST_FILENAME}\" pattern=\"\\.(php|php[3457]|phtml|phar|pht|asp|aspx|jsp|sh|bat|cmd|pl|py|cgi)\$\" />\n          </conditions>\n          <action type=\"CustomResponse\" statusCode=\"404\" statusReason=\"Not Found\" statusDescription=\"Not Found\" />\n        </rule>\n      </rules>\n    </rewrite>\n\n    <!-- 3. 安全响应头（与根目录保持一致） -->\n    <httpProtocol>\n      <customHeaders>\n        <add name=\"X-Content-Type-Options\" value=\"nosniff\" />\n      </customHeaders>\n    </httpProtocol>\n  </system.webServer>\n</configuration>\n",
-        ];
-        foreach ($protectFiles as $path => $content) {
-            if (!file_exists($path)) {
-                @file_put_contents($path, $content);
-            }
         }
     }
 

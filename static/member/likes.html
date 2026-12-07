@@ -42,11 +42,21 @@
 .like-title:hover { color: #4A6CF7; }
 .like-time { font-size: 12px; color: #999; flex-shrink: 0; }
 .like-actions { display: flex; gap: 8px; flex-shrink: 0; }
+.like-title-invalid { color: #bbb; }
+.action-invalid { font-size: 12px; color: #bbb; }
 </style>
 
 <script>
-function unlikeArticle(articleId, btn) {
-    if (!confirm('确定要取消点赞这篇文章吗？')) return;
+function unlikeArticle(btn) {
+    var id     = btn.getAttribute('data-id') || '';
+    var target = btn.getAttribute('data-target') || 'article';
+    var name   = btn.getAttribute('data-name') || '';
+    if (!id) return;
+    if (!confirm('确定要取消点赞吗？')) return;
+    var body = 'id=' + encodeURIComponent(id) + '&action=unlike&target=' + encodeURIComponent(target);
+    if (target === 'model' && name !== '') {
+        body += '&name=' + encodeURIComponent(name);
+    }
     var xhr = new XMLHttpRequest();
     xhr.open('POST', '/index.php?c=Article&a=like', true);
     xhr.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
@@ -70,6 +80,6 @@ function unlikeArticle(articleId, btn) {
             }
         }
     };
-    xhr.send('id=' + articleId + '&action=unlike');
+    xhr.send(body);
 }
 </script>

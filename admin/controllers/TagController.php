@@ -145,6 +145,58 @@ class TagController extends Controller
     }
 
 /**
+     * 标签云页模板候选（只列列表类，避免把详情模板选进标签云）
+     */
+    private function getTagCloudTemplates() {
+        $dir = TEMPLATE_PATH . '/' . site_config('template', DEFAULT_TEMPLATE);
+        return \scan_list_templates($dir, ['tag_cloud']);
+    }
+
+    /**
+     * 标签云页设置（/tag/ 的封面图、SEO 与模板）
+     *
+     * 单个标签的文章列表模板仍在标签编辑页维护，这里只管标签云聚合页。
+     */
+    public function settings() {
+        if (!$this->hasPermission('tag')) {
+            $this->adminDisplay('no_permission', ['admin' => $this->getAdmin()]);
+            return;
+        }
+        $this->adminDisplay('tag_settings', [
+            'pageSettings' => [
+                'image'           => (string)site_config('tag_cloud_image', ''),
+                'seo_title'       => (string)site_config('tag_cloud_seo_title', ''),
+                'seo_keywords'    => (string)site_config('tag_cloud_seo_keywords', ''),
+                'seo_description' => (string)site_config('tag_cloud_seo_description', ''),
+                'template'        => (string)site_config('tag_cloud_template', ''),
+            ],
+            'templates' => $this->getTagCloudTemplates(),
+        ]);
+    }
+
+    /**
+     * 保存标签云页设置
+     */
+    public function saveSettings() {
+        if (!$this->hasPermission('tag')) {
+            $this->adminDisplay('no_permission', ['admin' => $this->getAdmin()]);
+            return;
+        }
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect(admin_url('Tag'));
+        }
+        save_site_configs([
+            'tag_cloud_image'           => input('tag_cloud_image', '', 'post'),
+            'tag_cloud_seo_title'       => input('tag_cloud_seo_title', '', 'post'),
+            'tag_cloud_seo_keywords'    => input('tag_cloud_seo_keywords', '', 'post'),
+            'tag_cloud_seo_description' => input('tag_cloud_seo_description', '', 'post'),
+            'tag_cloud_template'        => input('tag_cloud_template', '', 'post'),
+        ]);
+        Log::record('tag', 'edit', 0, '标签云页设置');
+        redirect(admin_url('Tag', 'settings') . '&saved=1');
+    }
+
+    /**
      * 获取可选的tags列表页模板（递归扫描子目录）
      */
     private function getTagTemplates() {

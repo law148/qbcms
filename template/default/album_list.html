@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{var:model.title} - {qbcms:site_name}</title>
+<meta name="keywords" content="{qbcms:site_keywords}">
+<meta name="description" content="{qbcms:site_description}">
+<meta property="og:type" content="website">
+<meta property="og:title" content="{var:model.title}">
+<meta property="og:description" content="{qbcms:site_description}">
+<link rel="canonical" href="{qbcms:page_url}">
+{raw:breadcrumb_schema}
+<link rel="stylesheet" href="/template/default/css/style.css">
+<link rel="stylesheet" href="/static/detail/album.css">
+</head>
+<body>
+
+{include:header.html}
+
+<!-- ===== 面包屑导航 ===== -->
+<div class="breadcrumb-wrap">
+    <div class="container">
+        <div class="breadcrumb">
+            {raw:breadcrumb}
+        </div>
+    </div>
+</div>
+
+<!-- ===== 相册列表页（相册模型专用模板：封面 + 标题 + 说明 + 张数） ===== -->
+<div class="main">
+    <div class="container">
+        <div class="content">
+            <div class="section">
+                <div class="section-header">
+                    <h2>{var:model.title}</h2>
+                </div>
+
+                {if $keyword}
+                <div class="search-tip">搜索「{var:keyword}」，共 {var:total} 条结果</div>
+                {/if}
+
+                <div class="album-grid">
+                    {qbcms:contentlist name="auto" num="12" page="true"}
+                    <a class="album-card" href="[field:url]" data-gallery="[field:gallery]" data-items="[field:gallery_json]">
+                        <div class="album-card-cover">
+                            [field:cover_img]
+                            <span class="album-card-count"></span>
+                        </div>
+                        <div class="album-card-body">
+                            <h3 class="album-card-title">[field:title]</h3>
+                            <p class="album-card-intro">[field:intro length=80]</p>
+                        </div>
+                    </a>
+                    {/qbcms:contentlist}
+                </div>
+
+                <!-- 分页（由 ContentController::index() 注入） -->
+                <div class="pagination">
+                    {raw:pagination}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+{include:footer.html}
+
+<script src="/static/detail/album.js"></script>
+</body>
+</html>

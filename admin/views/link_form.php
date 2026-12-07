@@ -42,7 +42,7 @@ $title = $isEdit ? '编辑链接' : '添加链接';
                         <option value="0">-- 未分组 --</option>
                         <?php foreach ($groups as $g): ?>
                         <option value="<?php echo (int)$g['id']; ?>" <?php echo (($link['group_id'] ?? 0) == $g['id']) ? 'selected' : ''; ?>>
-                            <?php echo e($g['name']); ?>
+                            <?php echo e($g['name']); ?>（ID:<?php echo (int)$g['id']; ?>）
                         </option>
                         <?php endforeach; ?>
                     </select>
