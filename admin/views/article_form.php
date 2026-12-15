@@ -80,7 +80,7 @@ $errorMsg = input('error', '', 'get');
                             <?php foreach ($tree as $cat): ?>
                             <option value="<?php echo (int)$cat['id']; ?>"
                                     <?php echo $selectedCid === (int)$cat['id'] ? 'selected' : ''; ?>>
-                                <?php echo e($cat['level_prefix'] . $cat['name'] . ((isset($cat['is_visible']) && (int)$cat['is_visible'] !== 1) ? '（已隐藏）' : '')); ?>
+                                <?php echo e($cat['level_prefix'] . $cat['name'] . ((isset($cat['is_visible']) && (int)$cat['is_visible'] !== 1) ? '（导航隐藏）' : '')); ?>
                             </option>
                             <?php endforeach; ?>
                         </select>

@@ -91,7 +91,7 @@ if (!function_exists('status_text')) {
                 <?php foreach ($tree as $cat): ?>
                 <option value="<?php echo (int)$cat['id']; ?>" 
                         <?php echo $cid === (int)$cat['id'] ? 'selected' : ''; ?>>
-                    <?php echo e($cat['level_prefix'] . $cat['name'] . ((isset($cat['is_visible']) && (int)$cat['is_visible'] !== 1) ? '（已隐藏）' : '')); ?>
+                    <?php echo e($cat['level_prefix'] . $cat['name'] . ((isset($cat['is_visible']) && (int)$cat['is_visible'] !== 1) ? '（导航隐藏）' : '')); ?>
                 </option>
                 <?php endforeach; ?>
             </select>
@@ -163,7 +163,7 @@ if (!function_exists('status_text')) {
             <select name="target_cid" id="batchMoveTarget" class="form-select-inline" style="padding:5px 10px;font-size:13px;">
                 <option value="">移动到栏目…</option>
                 <?php foreach ($tree as $cat): ?>
-                <option value="<?php echo (int)$cat['id']; ?>"><?php echo e($cat['level_prefix'] . $cat['name'] . ((isset($cat['is_visible']) && (int)$cat['is_visible'] !== 1) ? '（已隐藏）' : '')); ?></option>
+                <option value="<?php echo (int)$cat['id']; ?>"><?php echo e($cat['level_prefix'] . $cat['name'] . ((isset($cat['is_visible']) && (int)$cat['is_visible'] !== 1) ? '（导航隐藏）' : '')); ?></option>
                 <?php endforeach; ?>
             </select>
             <button type="submit" class="btn-batch btn-batch-move">批量移动</button>

@@ -109,10 +109,11 @@ class SearchController extends Controller
                         if (in_array('status', $cols, true)) {
                             $where .= ' AND status = 1';
                         }
-                        if (in_array('category_id', $cols, true)) {
+if (in_array('category_id', $cols, true)) {
+                            // 隐藏栏目内容照常可搜索，仅排除停用栏目
                             $where .= ' AND (category_id IS NULL OR category_id = 0 OR category_id IN ('
                                 . 'SELECT id FROM ' . $this->db->table('categories')
-                                . ' WHERE status = 1 AND (is_visible IS NULL OR is_visible = 1)))';
+                                . ' WHERE status = 1))';
                         }
                         $select = ['id', 'create_time'];
                         foreach (['title', 'description', 'content'] as $col) {

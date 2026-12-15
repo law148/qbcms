@@ -1535,7 +1535,7 @@ define(\'SITE_URL\', \'\');
 define(\'CORE_PATH\', APP_PATH . \'/Core\');
 
 // 当前版本号（语义化版本：主版本.次版本.修订号）
-define(\'QBCMS_VERSION\', \'1.9.0\');
+define(\'QBCMS_VERSION\', \'1.9.1\');
 
 // 升级统计开关（官方后台专用：启用后 check/install 自动采集日志到 update_log/install_stats 表）
 define(\'UPDATE_STATS_ENABLED\', true);

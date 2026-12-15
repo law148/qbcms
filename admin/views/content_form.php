@@ -358,7 +358,7 @@ if (!function_exists('cf_render_control')) {
                     <select id="field_category_id" name="category_id" class="cf-input" required>
                         <option value="">-- 请选择栏目 --</option>
                         <?php foreach ($cfTree as $cat): ?>
-                        <option value="<?php echo (int)$cat['id']; ?>"<?php echo $cfCid === (int)$cat['id'] ? ' selected' : ''; ?>><?php echo e($cat['level_prefix'] . $cat['name'] . ((isset($cat['is_visible']) && (int)$cat['is_visible'] !== 1) ? '（已隐藏）' : '')); ?></option>
+                        <option value="<?php echo (int)$cat['id']; ?>"<?php echo $cfCid === (int)$cat['id'] ? ' selected' : ''; ?>><?php echo e($cat['level_prefix'] . $cat['name'] . ((isset($cat['is_visible']) && (int)$cat['is_visible'] !== 1) ? '（导航隐藏）' : '')); ?></option>
                         <?php endforeach; ?>
                     </select>
                 </div>

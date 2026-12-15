@@ -407,7 +407,8 @@ class Router
             try {
                 $db = Database::getInstance();
                 $cat = $db->fetch(
-                    "SELECT * FROM " . $db->table('categories') . " WHERE alias = ? AND status = 1 AND (is_visible IS NULL OR is_visible = 1) LIMIT 1",
+                    // 显示/隐藏只影响前台导航，栏目页可直链访问；可用性统一由 status 决定
+                    "SELECT * FROM " . $db->table('categories') . " WHERE alias = ? AND status = 1 LIMIT 1",
                     [$alias]
                 );
                 if ($cat) {

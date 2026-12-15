@@ -171,7 +171,7 @@ class Sitemap
             }
 
             // 注意：categories 表没有 update_time 列（只有 create_time）
-            foreach (self::fetchAll($db, 'categories', 'id, alias, model, create_time, link_type, link_url, page_id, topic_id', 'status = 1 AND (is_visible IS NULL OR is_visible = 1)', 'id ASC') as $cat) {
+            foreach (self::fetchAll($db, 'categories', 'id, alias, model, create_time, link_type, link_url, page_id, topic_id', 'status = 1', 'id ASC') as $cat) {
                 $id = (int)$cat['id'];
                 if ($id <= 0) {
                     continue;
@@ -202,7 +202,7 @@ class Sitemap
             $artTable = $db->table('articles');
             $catTable = $db->table('categories');
             $artWhere = 'status = 1 AND (category_id IS NULL OR category_id = 0 OR category_id IN ('
-                . 'SELECT id FROM ' . $catTable . ' WHERE status = 1 AND (is_visible IS NULL OR is_visible = 1)))';
+                . 'SELECT id FROM ' . $catTable . ' WHERE status = 1))';
             foreach (self::fetchAll($db, 'articles', 'id, create_time, update_time', $artWhere, 'id DESC') as $art) {
                 $id = (int)$art['id'];
                 if ($id <= 0) {
@@ -242,14 +242,14 @@ class Sitemap
                 if ($model->hasColumn('category_id')) {
                     $catTable = $db->table('categories');
                     $status .= ' AND (category_id IS NULL OR category_id = 0 OR category_id IN ('
-                        . 'SELECT id FROM ' . $catTable . ' WHERE status = 1 AND (is_visible IS NULL OR is_visible = 1)))';
+                        . 'SELECT id FROM ' . $catTable . ' WHERE status = 1))';
                 }
 
                 // 5.1 列表页（仅第一页）：模型已绑定可见栏目时，栏目页承载列表，
                 //     不再输出无作用域的模型直达地址，避免重复与漏过滤
                 $boundCats = (int)$db->fetchColumn(
                     'SELECT COUNT(*) FROM ' . $db->table('categories')
-                    . ' WHERE model = ? AND status = 1 AND (is_visible IS NULL OR is_visible = 1)',
+                    . ' WHERE model = ? AND status = 1',
                     [$name]
                 );
                 if ($boundCats === 0) {

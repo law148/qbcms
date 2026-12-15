@@ -63,6 +63,7 @@ $currentSource = $tag['data_source'] ?? 'article';
                 <label class="form-label">数据源 <span style="color:#ff4d4f;">*</span></label>
                 <select name="data_source" id="dataSource" style="max-width:280px;">
                     <?php foreach ($sources as $key => $def): ?>
+                    <?php if ($key === 'html') { continue; } // 内容片段有独立入口，不在标签表单里出现 ?>
                     <option value="<?php echo e($key); ?>" <?php echo $currentSource === $key ? 'selected' : ''; ?>>
                         <?php echo e($def['label']); ?>（<?php echo e($def['tag']); ?>）
                     </option>

@@ -57,9 +57,14 @@ class DynamicContentTag
      */
     public static function register()
     {
-        View::registerTag('contentlist', [__CLASS__, 'list']);
+View::registerTag('contentlist', [__CLASS__, 'list']);
         View::registerTag('content', [__CLASS__, 'item']);
         View::registerTag('contentlist_pagination', [__CLASS__, 'pagination']);
+
+        // v1.9.1 条目 3 / 4：跨模型聚合 anylist 与栏目分组 catitems。
+        // 挂在本方法内而非各入口单独注册：index.php、admin/index.php、StaticHtml
+        // 三处都调用本方法，新增入口自动继承，避免静态页与后台预览漏注册。
+        AggregateTag::register();
     }
 
     /**
@@ -336,9 +341,8 @@ class DynamicContentTag
                 $scopeRow     = (new \model\CategoryModel())->findById($scopeCat);
                 $scopeModelNm = is_array($scopeRow) && isset($scopeRow['model'])
                     ? strtolower(trim((string)$scopeRow['model'])) : '';
-                if (is_array($scopeRow) && $scopeModelNm === $name
-                    && (!isset($scopeRow['status']) || (int)$scopeRow['status'] === 1)
-                    && (!array_key_exists('is_visible', $scopeRow) || (int)$scopeRow['is_visible'] === 1)) {
+if (is_array($scopeRow) && $scopeModelNm === $name
+                    && (!isset($scopeRow['status']) || (int)$scopeRow['status'] === 1)) {
                     $categoryId    = (int)$scopeRow['id'];
                     $categoryAlias = isset($scopeRow['alias']) ? (string)$scopeRow['alias'] : '';
                 }
@@ -361,15 +365,15 @@ $where .= " AND category_id IN ({$placeholders})";
             foreach ($catIds as $cidOne) {
                 $params[] = (int)$cidOne;
             }
-            // 隐藏/停用栏目：即使显式指定 cid 也不输出，避免"首页露出、点开 404"
+            // 停用栏目内容不输出；隐藏栏目只影响导航，显式指定 cid 时照常调用
             $where .= ' AND (category_id IS NULL OR category_id = 0 OR category_id IN ('
                 . 'SELECT id FROM ' . Database::getInstance()->table('categories')
-                . ' WHERE status = 1 AND (is_visible IS NULL OR is_visible = 1)))';
+                . ' WHERE status = 1))';
         } elseif ($model->hasColumn('category_id')) {
-            // 未指定栏目时排除隐藏/停用栏目下的内容，避免标签调用绕过可见性
+// 未指定栏目时只排除停用栏目下的内容；隐藏栏目内容仍可被标签调用
             $where .= ' AND (category_id IS NULL OR category_id = 0 OR category_id IN ('
                 . 'SELECT id FROM ' . Database::getInstance()->table('categories')
-                . ' WHERE status = 1 AND (is_visible IS NULL OR is_visible = 1)))';
+                . ' WHERE status = 1))';
         }
 if ($keyword !== '') {
             $searchable = $model->searchableFields();

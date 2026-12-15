@@ -392,13 +392,12 @@ class StaticHtml
 
         if ($catId > 0) {
             $catRow = $this->db->fetch(
-                'SELECT id, alias, status, is_visible FROM ' . $this->db->table('categories') . ' WHERE id = ?',
+                'SELECT id, alias, status FROM ' . $this->db->table('categories') . ' WHERE id = ?',
                 [$catId]
             );
             if (!$catRow
-                || (isset($catRow['status']) && (int)$catRow['status'] !== 1)
-                || (array_key_exists('is_visible', $catRow) && (int)$catRow['is_visible'] !== 1)) {
-                // 隐藏/停用栏目不再生成静态页，并清掉历史产物
+                || (isset($catRow['status']) && (int)$catRow['status'] !== 1)) {
+                // 停用栏目不再生成静态页，并清掉历史产物（隐藏栏目照常生成，可直链访问）
                 $this->deleteCategoryFile($catId, $alias !== '' ? $alias : (string)($catRow['alias'] ?? ''));
                 if ($this->generateHome()) {
                     $result['ok']++;
@@ -414,7 +413,7 @@ class StaticHtml
             $result['errors'] = array_merge($result['errors'], $r['errors']);
         } else {
             $cats = $this->db->fetchAll(
-                "SELECT id FROM " . $this->db->table('categories') . " WHERE status = 1 AND (is_visible IS NULL OR is_visible = 1)"
+                "SELECT id FROM " . $this->db->table('categories') . " WHERE status = 1"
             );
             foreach ($cats as $cat) {
                 $r = $this->generateCategory($cat['id']);
@@ -812,8 +811,7 @@ class StaticHtml
         $result = ['ok' => 0, 'fail' => 0, 'errors' => []];
 
         $cat = $this->db->fetch(
-            "SELECT * FROM " . $this->db->table('categories') . " WHERE id = ? AND status = 1"
-                . " AND (is_visible IS NULL OR is_visible = 1)",
+            "SELECT * FROM " . $this->db->table('categories') . " WHERE id = ? AND status = 1",
             [$catId]
         );
         if (!$cat) {

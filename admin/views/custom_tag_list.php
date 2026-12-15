@@ -35,12 +35,13 @@ if (!function_exists('ct_page_url')) {
 <div class="page-header">
     <div class="page-header-left">
         <h2>自定义标签</h2>
-        <p class="page-desc">用「数据源 + 条件 + 循环体模板」组合出可复用的内容块，前台用 {qbcms:custom name="标签名"} 引用。共 <?php echo (int)$total; ?> 个。</p>
+        <p class="page-desc">「自定义标签」按数据源取内容（数据源 + 条件 + 循环体模板），「自定义内容」在后台存一段可直接修改的 HTML；前台都用 {qbcms:custom name="标识"} 引用。共 <?php echo (int)$total; ?> 条。</p>
     </div>
     <div class="page-header-right">
         <a href="<?php echo admin_url('TagGuide'); ?>" class="btn btn-default">标签手册</a>
         <a href="<?php echo admin_url('TagGenerator'); ?>" class="btn btn-default">标签生成器</a>
         <a href="<?php echo admin_url('CustomTag', 'create'); ?>" class="btn btn-primary">+ 新建自定义标签</a>
+        <a href="<?php echo admin_url('CustomTag', 'create', ['type' => 'html']); ?>" class="btn btn-primary">+ 新建自定义内容</a>
     </div>
 </div>
 
@@ -81,7 +82,7 @@ if (!function_exists('ct_page_url')) {
                     <th style="width:40px;">ID</th>
                     <th style="width:180px;">标签名称</th>
                     <th>说明</th>
-                    <th style="width:110px;">数据源</th>
+                    <th style="width:120px;">类型</th>
                     <th style="width:80px;">数量</th>
                     <th style="width:90px;">缓存(秒)</th>
                     <th style="width:80px;">状态</th>
@@ -93,7 +94,7 @@ if (!function_exists('ct_page_url')) {
                 <?php if (empty($tagList)): ?>
                 <tr>
                     <td colspan="9" style="text-align:center;padding:40px;color:#999;">
-                        暂无自定义标签，点击右上角「新建自定义标签」创建第一个
+                        暂无内容，点击右上角「新建自定义标签」或「新建自定义内容」创建第一个
                     </td>
                 </tr>
                 <?php else: ?>
@@ -109,7 +110,7 @@ if (!function_exists('ct_page_url')) {
                             ?>
                             <span class="badge" style="background:#f0f0f0;color:#555;"><?php echo e($label); ?></span>
                         </td>
-                        <td style="text-align:center;"><?php echo (int)$tag['limit_num']; ?></td>
+                        <td style="text-align:center;"><?php echo $tag['data_source'] === 'html' ? '—' : (int)$tag['limit_num']; ?></td>
                         <td style="text-align:center;"><?php echo (int)$tag['cache_time']; ?></td>
                         <td style="text-align:center;">
                             <form method="post" action="<?php echo admin_url('CustomTag', 'index', ['toggle' => $tag['id'], 'page' => $page, 'pageSize' => $pageSize]); ?>" style="display:inline"

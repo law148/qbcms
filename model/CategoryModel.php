@@ -326,6 +326,24 @@ class CategoryModel extends Model
         return $stmt->rowCount();
     }
 
+/**
+     * 批量更新栏目启用状态（启用/停用）
+     * @param array $ids 栏目ID数组
+     * @param int $status 1=启用, 0=停用
+     * @return int 受影响记录数
+     */
+    public function batchUpdateStatus(array $ids, $status) {
+        if (empty($ids)) return 0;
+        if (!$this->hasColumn('status')) return 0;
+        $safeIds = array_filter(array_map('intval', $ids), function($v) { return $v > 0; });
+        if (empty($safeIds)) return 0;
+        $placeholders = implode(',', array_fill(0, count($safeIds), '?'));
+        $sql = "UPDATE " . $this->getTable() . " SET status = ? WHERE id IN ($placeholders)";
+        $params = array_merge([(int)$status], $safeIds);
+        $stmt = $this->db->query($sql, $params);
+        return $stmt->rowCount();
+    }
+
     /**
      * 批量删除栏目（带子栏目和文章检查）
      * @param array $ids 栏目ID数组

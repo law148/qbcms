@@ -980,8 +980,13 @@ if ($useCache && $cacheKey !== '') {
                 }
                 $model = new \model\CustomTagModel();
                 $tag = $model->getPublicTag($name);
-                if (!$tag || empty($tag['tpl_content'])) {
-                    return $matches[0];
+                // 不存在或已停用：输出空，避免前台露出 {qbcms:custom ...} 字面标签
+                if (!$tag) {
+                    return '';
+                }
+                if (empty($tag['tpl_content'])) {
+                    // 内容片段无内容时静默输出空；数据源型保持原样，交由块级写法或下游处理
+                    return (($tag['data_source'] ?? '') === 'html') ? '' : $matches[0];
                 }
                 return $this->parseCustomTag('', $attrs, $data);
             }, $html);
@@ -1043,6 +1048,12 @@ if ($useCache && $cacheKey !== '') {
                 break;
             case 'content':
                 $result = \qbcms\Core\DynamicContentTag::list($loopTpl, $dsAttrs, $data);
+                break;
+            case 'html':
+                // 内容片段（v1.9.1 条目 5）：不绑定数据源、不查库，直接输出后台配置的内容。
+                // 片段内可写 HTML 与站点变量（如 {qbcms:site_xxx}），由后续 parseSiteVars 替换；
+                // 片段的维护者是后台管理员，与「模板编辑」同级的受信输入。
+                $result = (string)$loopTpl;
                 break;
             default:
                 return '';
@@ -1242,11 +1253,10 @@ if ($useCache && $cacheKey !== '') {
             $params = $ids;
         }
 
-        // 隐藏/停用栏目的内容一律不输出（含显式指定 cid 的场景）。
-        // A 方案口径：后台仍可维护，前台列表/详情/标签统一不可访问，避免"首页露出、点开 404"。
+        // 停用栏目（status=0）的内容不输出；隐藏栏目只影响导航，内容仍可被标签调用。
         $where .= ' AND (category_id IS NULL OR category_id = 0 OR category_id IN ('
             . 'SELECT id FROM ' . DB_PREFIX . 'categories'
-            . ' WHERE status = 1 AND (is_visible IS NULL OR is_visible = 1)))';
+            . ' WHERE status = 1))';
 
         if ($tid > 0) {
             $where .= " AND topic_id = ?";

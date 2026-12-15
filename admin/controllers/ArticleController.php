@@ -65,7 +65,7 @@ $result = $articleModel->getListWithCategory($page, $pageSize, $cid, $keyword, $
         }
         unset($row);
 
-// 后台维护口径：隐藏栏目（is_visible=0）仍需可选中，前台由可见性统一拦截
+// 后台维护口径：导航隐藏（is_visible=0）的栏目仍需可选中；前台仅导航不显示，内容照常可访问
         $tree = $categoryModel->getTreeByModel('article', 0, 0, false);
 
         // 当前筛选的专题（专题管理页跳转而来时用于页面提示与重置）
@@ -103,7 +103,7 @@ public function create() {
             $this->store(0);
         }
 
-        // 后台维护口径：隐藏栏目（is_visible=0）仍需可选中，前台由可见性统一拦截
+        // 后台维护口径：导航隐藏（is_visible=0）的栏目仍需可选中；前台仅导航不显示，内容照常可访问
         $tree = $categoryModel->getTreeByModel('article', 0, 0, false);
         $cid = (int)input('cid', 0, 'get');
 
@@ -149,7 +149,7 @@ public function edit() {
             redirect(admin_url('Article'));
         }
 
-        // 后台维护口径：隐藏栏目（is_visible=0）仍需可选中，前台由可见性统一拦截
+        // 后台维护口径：导航隐藏（is_visible=0）的栏目仍需可选中；前台仅导航不显示，内容照常可访问
         $tree = $categoryModel->getTreeByModel('article', 0, 0, false);
 
         $topicModel = $this->model('Topic');
@@ -470,10 +470,10 @@ public function batchFlag() {
     }
 
 /**
-     * 保存到「前台隐藏」栏目时的提示后缀（只提示，不阻断保存）
+     * 保存到「导航隐藏」栏目时的提示后缀（只提示，不阻断保存）
      *
-     * 隐藏栏目在后台仍可正常选择与维护（栏目树按 visibleOnly=false 取），
-     * 但前台列表页、详情页与标签一律不输出，避免"后台看得见、前台打不开"的困惑。
+     * 隐藏（is_visible=0）只表示该栏目不进前台导航；栏目页、内容详情、搜索与
+     * 标签调用照常可用，仅导航与栏目列表中不出现，故这里只做轻提示。
      *
      * @param array|false $catRow 栏目记录
      * @return string 形如 `&warn=xxx`；无需提示时为空串
@@ -483,7 +483,7 @@ public function batchFlag() {
             return '';
         }
         $name = (string)($catRow['name'] ?? '');
-        return '&warn=' . urlencode('所属栏目「' . $name . '」当前为前台隐藏状态：内容可正常维护，但前台列表与详情一律不可访问。');
+        return '&warn=' . urlencode('所属栏目「' . $name . '」当前为导航隐藏状态：内容前台仍可访问，但不会出现在栏目导航中。');
     }
 
     /**

@@ -36,9 +36,7 @@ class ListController extends Controller
         if ((int)($category['status'] ?? 1) !== 1) {
             $this->show404();
         }
-        if (array_key_exists('is_visible', $category) && (int)$category['is_visible'] !== 1) {
-            $this->show404();
-        }
+        // 隐藏栏目（is_visible=0）仅表示不进前台导航，栏目页仍可通过直链访问
 
         // 通用转向：配置了有效目标时直接 301，不再按模型渲染
         if (isset($category['link_type']) && strtolower(trim((string)$category['link_type'])) !== 'default') {

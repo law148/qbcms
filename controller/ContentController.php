@@ -73,11 +73,11 @@ class ContentController extends Controller
         if ($model->hasColumn('status')) {
             $where .= ' AND status = 1';
         }
-        // 栏目可见性：未指定栏目作用域时，也不得把隐藏/停用栏目下的内容混入列表
+// 停用栏目（status=0）下的内容不混入列表；隐藏栏目只影响导航，内容照常可用
         if ($model->hasColumn('category_id')) {
             $catTable = $this->db->table('categories');
             $where .= ' AND (category_id IS NULL OR category_id = 0 OR category_id IN ('
-                . 'SELECT id FROM ' . $catTable . ' WHERE status = 1 AND (is_visible IS NULL OR is_visible = 1)))';
+                . 'SELECT id FROM ' . $catTable . ' WHERE status = 1))';
         }
         if ($scopeId > 0) {
             $where .= ' AND category_id = ?';
@@ -152,15 +152,14 @@ $template = $this->resolveTemplate($def, 'list');
         if ($model->hasColumn('status') && isset($row['status']) && (int)$row['status'] !== 1) {
             $this->show404();
         }
-        // 内容所属栏目隐藏/停用时，模型直达详情同样不可见（不依赖 URL 是否带 category_id）
+// 内容所属栏目停用时，模型直达详情不可见（不依赖 URL 是否带 category_id）；隐藏栏目不受影响
         if ($model->hasColumn('category_id') && (int)($row['category_id'] ?? 0) > 0) {
             $catRow = $this->db->fetch(
-                'SELECT id, status, is_visible FROM ' . $this->db->table('categories') . ' WHERE id = ?',
+                'SELECT id, status FROM ' . $this->db->table('categories') . ' WHERE id = ?',
                 [(int)$row['category_id']]
             );
             if (!$catRow
-                || (isset($catRow['status']) && (int)$catRow['status'] !== 1)
-                || (array_key_exists('is_visible', $catRow) && (int)$catRow['is_visible'] !== 1)) {
+                || (isset($catRow['status']) && (int)$catRow['status'] !== 1)) {
                 $this->show404();
             }
         }
@@ -396,10 +395,7 @@ $commentEmailReadonly  = ($commentEmail !== '') ? 1 : 0;
         if (isset($catRow['status']) && (int)$catRow['status'] !== 1) {
             return $empty;
         }
-        if (array_key_exists('is_visible', $catRow) && (int)$catRow['is_visible'] !== 1) {
-            return $empty;
-        }
-        return [
+return [
             'id'    => (int)$catRow['id'],
             'name'  => isset($catRow['name']) ? (string)$catRow['name'] : '',
             'alias' => isset($catRow['alias']) ? (string)$catRow['alias'] : '',

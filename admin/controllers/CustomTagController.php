@@ -62,7 +62,17 @@ class CustomTagController extends Controller
     /**
      * 新增表单
      */
-    public function create() {
+public function create() {
+        // v1.9.1 条目 5：两个并排入口——默认进「自定义标签」表单，type=html 进「自定义内容」表单
+        if (strtolower(trim((string)input('type', '', 'get'))) === 'html') {
+            $this->adminDisplay('custom_content_edit', [
+                'tag'    => null,
+                'isEdit' => false,
+                'error'  => '',
+                'admin'  => $this->getAdmin(),
+            ]);
+            return;
+        }
         $this->adminDisplay('custom_tag_edit', [
             'tag'       => null,
             'sources'   => CustomTagModel::dataSources(),
@@ -78,9 +88,20 @@ class CustomTagController extends Controller
     public function edit() {
         $id = (int)input('id', 0, 'get');
         $model = new CustomTagModel();
-        $tag = $model->findById($id);
+$tag = $model->findById($id);
         if (!$tag) {
             redirect(admin_url('CustomTag', 'index'));
+        }
+
+        // 片段型记录回自己的表单：按记录自身 data_source 判型，不依赖 URL 参数
+        if (($tag['data_source'] ?? '') === 'html') {
+            $this->adminDisplay('custom_content_edit', [
+                'tag'    => $tag,
+                'isEdit' => true,
+                'error'  => '',
+                'admin'  => $this->getAdmin(),
+            ]);
+            return;
         }
 
         // 解析已有条件、排序，供表单回显
@@ -142,8 +163,25 @@ class CustomTagController extends Controller
             'status'      => (int)input('status', 1, 'post'),
         ];
 
-        // 名称必填
+// 名称必填
         if ($data['tag_name'] === '') {
+            if (($data['data_source'] ?? '') === 'html') {
+                $this->adminDisplay('custom_content_edit', [
+                    'tag' => [
+                        'id'          => $id,
+                        'tag_name'    => $data['tag_name'],
+                        'tag_desc'    => $data['tag_desc'],
+                        'data_source' => 'html',
+                        'tpl_content' => $data['tpl_content'],
+                        'cache_time'  => $data['cache_time'],
+                        'status'      => $data['status'],
+                    ],
+                    'isEdit' => $id > 0,
+                    'error'  => '内容标识不能为空',
+                    'admin'  => $this->getAdmin(),
+                ]);
+                return;
+            }
             $this->adminDisplay('custom_tag_edit', [
                 'tag'       => $id > 0 ? ($model->findById($id)) : null,
                 'conds'     => [],
@@ -170,7 +208,24 @@ class CustomTagController extends Controller
 
         // 失败：重名或数据非法，回显错误
         $exists = $model->getByName($data['tag_name']);
-        $errorMsg = ($exists && (int)$exists['id'] !== $id) ? '标签名称已存在，请换一个' : '保存失败，请检查数据后重试';
+$errorMsg = ($exists && (int)$exists['id'] !== $id) ? '内容标识已存在，请换一个' : '保存失败，请检查数据后重试';
+        if (($data['data_source'] ?? '') === 'html') {
+            $this->adminDisplay('custom_content_edit', [
+                'tag' => [
+                    'id'          => $id,
+                    'tag_name'    => $data['tag_name'],
+                    'tag_desc'    => $data['tag_desc'],
+                    'data_source' => 'html',
+                    'tpl_content' => $data['tpl_content'],
+                    'cache_time'  => $data['cache_time'],
+                    'status'      => $data['status'],
+                ],
+                'isEdit' => $id > 0,
+                'error'  => $errorMsg,
+                'admin'  => $this->getAdmin(),
+            ]);
+            return;
+        }
         $conds = [];
         foreach ((array)$data['conditions'] as $f => $v) {
             if (trim((string)$v) !== '') {

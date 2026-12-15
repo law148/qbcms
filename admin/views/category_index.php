@@ -36,26 +36,40 @@ $contentCounts = isset($contentCounts) ? $contentCounts : [];
     </div>
 </div>
 
-<!-- 批量操作表单 -->
-<form method="post" action="<?php echo admin_url('Category', 'batch'); ?>" id="batchForm">
 <div class="panel">
     <!-- 批量操作栏（勾选后显示） -->
     <div class="batch-bar" id="batchBar" style="display:none;">
         <label class="batch-select-all">
             <input type="checkbox" id="selectAll"> <span>全选</span>
         </label>
+        <span class="batch-count">已选 <strong id="batchCount">0</strong> 项</span>
         <div class="batch-actions">
-            <button type="submit" name="batch_action" value="batch_show" class="btn-batch btn-batch-show" onclick="return confirmBatch('确定将所选栏目设为显示？')">
-                <i class="fas fa-eye"></i> 批量显示
-            </button>
-            <button type="submit" name="batch_action" value="batch_hide" class="btn-batch btn-batch-hide" onclick="return confirmBatch('确定将所选栏目设为隐藏？')">
-                <i class="fas fa-eye-slash"></i> 批量隐藏
-            </button>
-            <button type="submit" name="batch_action" value="batch_delete" class="btn-batch btn-batch-delete" onclick="return confirmBatch('确定批量删除所选栏目？\n有子栏目或文章的栏目不会被删除。')">
-                <i class="fas fa-trash"></i> 批量删除
-            </button>
+            <form method="post" action="<?php echo admin_url('Category', 'batch'); ?>" class="batch-form" onsubmit="return confirmBatch('启用');">
+                <input type="hidden" name="batch_action" value="batch_enable">
+                <input type="hidden" name="ids" id="batchEnableIds" value="">
+                <button type="submit" class="btn-batch btn-batch-show"><i class="fas fa-power-off"></i> 批量启用</button>
+            </form>
+            <form method="post" action="<?php echo admin_url('Category', 'batch'); ?>" class="batch-form" onsubmit="return confirmBatch('停用');">
+                <input type="hidden" name="batch_action" value="batch_disable">
+                <input type="hidden" name="ids" id="batchDisableIds" value="">
+                <button type="submit" class="btn-batch btn-batch-hide"><i class="fas fa-ban"></i> 批量停用</button>
+            </form>
+            <form method="post" action="<?php echo admin_url('Category', 'batch'); ?>" class="batch-form" onsubmit="return confirmBatch('加入导航');">
+                <input type="hidden" name="batch_action" value="batch_show">
+                <input type="hidden" name="ids" id="batchShowIds" value="">
+                <button type="submit" class="btn-batch btn-batch-show"><i class="fas fa-eye"></i> 批量加入导航</button>
+            </form>
+            <form method="post" action="<?php echo admin_url('Category', 'batch'); ?>" class="batch-form" onsubmit="return confirmBatch('移出导航');">
+                <input type="hidden" name="batch_action" value="batch_hide">
+                <input type="hidden" name="ids" id="batchHideIds" value="">
+                <button type="submit" class="btn-batch btn-batch-hide"><i class="fas fa-eye-slash"></i> 批量移出导航</button>
+            </form>
+            <form method="post" action="<?php echo admin_url('Category', 'batch'); ?>" class="batch-form" onsubmit="return confirmBatch('删除');">
+                <input type="hidden" name="batch_action" value="batch_delete">
+                <input type="hidden" name="ids" id="batchDeleteIds" value="">
+                <button type="submit" class="btn-batch btn-batch-delete"><i class="fas fa-trash"></i> 批量删除</button>
+            </form>
         </div>
-        <span class="batch-hint">请先勾选要操作的栏目</span>
     </div>
 
     <div class="panel-body" style="padding: 0;">
@@ -70,7 +84,8 @@ $contentCounts = isset($contentCounts) ? $contentCounts : [];
                     <th style="width: 120px;">别名</th>
                     <th style="width: 120px;">列表模板</th>
                     <th style="width: 120px;">文章模板</th>
-                    <th style="width: 80px;">状态</th>
+                    <th style="width: 100px;">栏目状态</th>
+                    <th style="width: 100px;">导航显示</th>
                     <th style="width: 80px;">内容数</th>
                     <th style="width: 180px;">操作</th>
                 </tr>
@@ -78,7 +93,7 @@ $contentCounts = isset($contentCounts) ? $contentCounts : [];
             <tbody>
                 <?php if (empty($tree)): ?>
                 <tr>
-                    <td colspan="11" style="text-align: center; padding: 40px; color: #999;">
+                    <td colspan="12" style="text-align: center; padding: 40px; color: #999;">
                         暂无栏目，点击右上角"添加栏目"创建第一个栏目
                     </td>
                 </tr>
@@ -109,12 +124,25 @@ $contentCounts = isset($contentCounts) ? $contentCounts : [];
                         <td><?php echo e($cat['alias'] ?: '-'); ?></td>
                         <td><?php echo e($cat['template'] ?: '默认'); ?></td>
                         <td><?php echo e($cat['article_template'] ?: '默认'); ?></td>
-                        <td>
-                            <?php if (($cat['is_visible'] ?? 1) == 1): ?>
-                            <span class="badge badge-success">显示</span>
-                            <?php else: ?>
-                            <span class="badge badge-muted">隐藏</span>
-                            <?php endif; ?>
+                        <td style="text-align: center;">
+                            <?php $__catStatus = (int)($cat['status'] ?? 1) === 1 ? 1 : 0; ?>
+                            <form method="post" action="<?php echo admin_url('Category', 'toggle'); ?>" style="display:inline;">
+                                <input type="hidden" name="id" value="<?php echo (int)$cat['id']; ?>">
+                                <input type="hidden" name="field" value="status">
+                                <input type="hidden" name="value" value="<?php echo $__catStatus === 1 ? 0 : 1; ?>">
+                                <button type="submit" class="btn-mini<?php echo $__catStatus === 1 ? ' btn-flag-on' : ''; ?>"
+                                        title="<?php echo $__catStatus === 1 ? '当前启用，点击停用（前台 404）' : '当前停用，点击启用'; ?>"><?php echo $__catStatus === 1 ? '启用' : '停用'; ?></button>
+                            </form>
+                        </td>
+                        <td style="text-align: center;">
+                            <?php $__catVisible = (int)($cat['is_visible'] ?? 1) === 1 ? 1 : 0; ?>
+                            <form method="post" action="<?php echo admin_url('Category', 'toggle'); ?>" style="display:inline;">
+                                <input type="hidden" name="id" value="<?php echo (int)$cat['id']; ?>">
+                                <input type="hidden" name="field" value="is_visible">
+                                <input type="hidden" name="value" value="<?php echo $__catVisible === 1 ? 0 : 1; ?>">
+                                <button type="submit" class="btn-mini<?php echo $__catVisible === 1 ? ' btn-flag-on' : ''; ?>"
+                                        title="<?php echo $__catVisible === 1 ? '当前显示，点击隐藏（不进导航，仍可直链访问）' : '当前隐藏，点击显示（加入导航）'; ?>"><?php echo $__catVisible === 1 ? '显示' : '隐藏'; ?></button>
+                            </form>
                         </td>
                         <td style="text-align: center;"><?php echo (int)(isset($contentCounts[$cat['id']]) ? $contentCounts[$cat['id']] : 0); ?></td>
                         <td class="td-actions">
@@ -170,18 +198,24 @@ $contentCounts = isset($contentCounts) ? $contentCounts : [];
         </table>
     </div>
 </div>
-</form>
 
 <script>
 (function() {
     var selectAll = document.getElementById('selectAll');
     var selectAllHeader = document.getElementById('selectAllHeader');
     var batchBar = document.getElementById('batchBar');
+    var batchCount = document.getElementById('batchCount');
     var rowChecks = document.querySelectorAll('.row-checkbox');
 
     function updateBatchBar() {
-        var checkedCount = document.querySelectorAll('.row-checkbox:checked').length;
-        if (batchBar) batchBar.style.display = checkedCount > 0 ? 'flex' : 'none';
+        var checked = document.querySelectorAll('.row-checkbox:checked');
+        var ids = Array.prototype.map.call(checked, function(cb) { return cb.value; }).join(',');
+        ['batchEnableIds', 'batchDisableIds', 'batchShowIds', 'batchHideIds', 'batchDeleteIds'].forEach(function(id) {
+            var el = document.getElementById(id);
+            if (el) el.value = ids;
+        });
+        if (batchCount) batchCount.textContent = checked.length;
+        if (batchBar) batchBar.style.display = checked.length > 0 ? 'flex' : 'none';
     }
 
     function toggleAll(checked) {
@@ -250,6 +284,9 @@ $contentCounts = isset($contentCounts) ? $contentCounts : [];
     border: 1px solid #ddd; color: #555; background: #fff;
 }
 .btn-mini:hover { border-color: #4A6CF7; color: #4A6CF7; }
+/* 状态一体按钮激活态：绿底白字（与文章列表一致） */
+.btn-flag-on { color: #fff; background: #16a34a; border-color: #16a34a; }
+.btn-flag-on:hover { color: #fff; background: #12813c; border-color: #12813c; }
 .btn-danger-mini { color: #ff4d4f; border-color: #ffccc7; }
 .btn-danger-mini:hover { background: #fff2f0; }
 

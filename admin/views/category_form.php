@@ -372,7 +372,7 @@ $formAction = ($action === 'edit')
                         <input type="hidden" name="is_visible" value="0">
                         <input type="checkbox" name="is_visible" value="1"
                                <?php echo ($category['is_visible'] ?? 1) == 1 ? 'checked' : ''; ?>>
-                        显示该栏目（取消勾选则前台隐藏）
+                        在栏目导航中显示（取消勾选后仍可通过直链访问，内容、搜索与标签调用不受影响）
                     </label>
                     <label id="cat-member-read-label"<?php echo ($isEntryOnly || $isPageBound || $linkActive) ? ' style="display:none;"' : ''; ?>>
                         <input type="hidden" name="member_read" value="0">

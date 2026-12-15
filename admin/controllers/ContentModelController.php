@@ -1121,9 +1121,9 @@ class ContentModelController extends Controller
         $this->clearTplCache();
 
         $backToList = admin_url('ContentModel', 'content', ['name' => $name, 'category_id' => $categoryId]) . '&saved=1';
-        // 保存到前台隐藏栏目：只提示不阻断（后台可维护，前台列表/详情不可访问）
+        // 保存到导航隐藏栏目：只提示不阻断（内容前台仍可访问，只是不进导航）
         if (isset($catRow['is_visible']) && (int)$catRow['is_visible'] !== 1) {
-            $fieldWarnings[] = '所属栏目「' . (string)($catRow['name'] ?? '') . '」当前为前台隐藏状态：内容可正常维护，但前台不可访问';
+            $fieldWarnings[] = '所属栏目「' . (string)($catRow['name'] ?? '') . '」当前为导航隐藏状态：内容前台仍可访问，但不会出现在栏目导航中';
         }
         if (!empty($fieldWarnings)) {
             $backToList .= '&warn=' . urlencode(implode('；', $fieldWarnings));

@@ -57,7 +57,7 @@ class CustomTagModel extends Model
                 'orders' => ['sort' => '排序值', 'id' => 'ID', 'time' => '创建时间'],
             ],
             'content' => [
-                'label'  => '自定义内容',
+                'label'  => '模型内容列表',
                 'tag'    => 'contentlist',
                 'fields' => ['name', 'num', 'by', 'order', 'thumb'],
                 'orders' => [
@@ -70,6 +70,15 @@ class CustomTagModel extends Model
                 'descs'  => [
                     'name' => '模型标识（如 product、job；留空 = 当前页模型上下文）',
                 ],
+            ],
+            // v1.9.1 条目 5：内容片段——不绑定数据源，后台存一段 HTML/模板片段，模板一行调用。
+            // fields / orders 故意为空：片段型不参与条件筛选与排序，避免表单出现无意义项。
+            'html' => [
+                'label'  => '内容片段',
+                'tag'    => '',
+                'fields' => [],
+                'orders' => [],
+                'descs'  => [],
             ],
         ];
     }
@@ -145,13 +154,16 @@ class CustomTagModel extends Model
             return false;
         }
 
+        // 内容片段（html）不绑定数据源：清空条件与排序，数量固定 1，避免前台误用
+        $isHtml = ($source === 'html');
+
         $save = [
             'tag_name'        => $tagName,
             'tag_desc'        => trim($data['tag_desc'] ?? ''),
             'data_source'     => $source,
-            'conditions_json' => self::encodeConditions($source, $data['conditions'] ?? []),
-            'order_by'        => self::normalizeOrder($source, $data['order_by'] ?? '', $data['order_dir'] ?? 'desc'),
-            'limit_num'       => max(1, (int)($data['limit_num'] ?? 10)),
+            'conditions_json' => $isHtml ? '' : self::encodeConditions($source, $data['conditions'] ?? []),
+            'order_by'        => $isHtml ? '' : self::normalizeOrder($source, $data['order_by'] ?? '', $data['order_dir'] ?? 'desc'),
+            'limit_num'       => $isHtml ? 1 : max(1, (int)($data['limit_num'] ?? 10)),
             'tpl_content'     => trim($data['tpl_content'] ?? ''),
             'cache_time'      => max(0, (int)($data['cache_time'] ?? 0)),
             'status'          => isset($data['status']) ? (int)$data['status'] : 1,
@@ -269,6 +281,10 @@ class CustomTagModel extends Model
      * 由标签记录构建最终属性（合并条件、排序、数量）
      */
     public static function buildAttrs($tag) {
+        // 内容片段不映射任何内置标签，无属性可构建
+        if (($tag['data_source'] ?? '') === 'html') {
+            return [];
+        }
         $sources = self::dataSources();
         $def = $sources[$tag['data_source']] ?? null;
         if (!$def) {

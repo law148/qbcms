@@ -266,8 +266,8 @@ $this->adminDisplay('category_index', [
 
         $visible = ((int)($category['is_visible'] ?? 1)) === 1;
         $out[] = [
-            'label' => '栏目',
-            'value' => $visible ? '前台展示' : '前台已隐藏',
+            'label' => '前台导航',
+            'value' => $visible ? '显示' : '隐藏（仍可直链访问）',
             'state' => $visible ? 'ok' : 'off',
         ];
 
@@ -415,7 +415,8 @@ $result = $categoryModel->deleteWithCheck($id);
 
     /**
      * 批量操作栏目
-     * 支持：batch_show（批量显示）、batch_hide（批量隐藏）、batch_delete（批量删除）
+     * 支持：batch_show（批量加入导航）、batch_hide（批量移出导航）、
+     *       batch_enable（批量启用）、batch_disable（批量停用）、batch_delete（批量删除）
      */
     public function batch() {
         // M1 修复：批量操作强制 POST，防止 CSRF
@@ -435,7 +436,7 @@ $result = $categoryModel->deleteWithCheck($id);
             redirect(admin_url('Category') . '&error=' . urlencode('请选择要操作的栏目'));
         }
 
-        $validActions = ['batch_show', 'batch_hide', 'batch_delete'];
+        $validActions = ['batch_show', 'batch_hide', 'batch_enable', 'batch_disable', 'batch_delete'];
         if (!in_array($action, $validActions, true)) {
             redirect(admin_url('Category') . '&error=' . urlencode('不支持的批量操作'));
         }
@@ -449,6 +450,18 @@ $result = $categoryModel->deleteWithCheck($id);
 
             case 'batch_hide':
                 $count = $categoryModel->batchUpdateVisible($ids, 0);
+                $this->refreshStaticAfterBatch($categoryModel, $ids, 'edit');
+                redirect(admin_url('Category') . '&saved=1&batch_count=' . $count);
+                break;
+
+            case 'batch_enable':
+                $count = $categoryModel->batchUpdateStatus($ids, 1);
+                $this->refreshStaticAfterBatch($categoryModel, $ids, 'edit');
+                redirect(admin_url('Category') . '&saved=1&batch_count=' . $count);
+                break;
+
+            case 'batch_disable':
+                $count = $categoryModel->batchUpdateStatus($ids, 0);
                 $this->refreshStaticAfterBatch($categoryModel, $ids, 'edit');
                 redirect(admin_url('Category') . '&saved=1&batch_count=' . $count);
                 break;
@@ -481,6 +494,49 @@ $result = $categoryModel->deleteWithCheck($id);
                 }
                 break;
         }
+    }
+
+    /**
+     * 单条切换栏目开关
+     * POST: id / field=status|is_visible / value（可选，缺省取反）
+     * status 控制栏目能不能用（停用=前台 404）；is_visible 只控制是否进前台导航
+     */
+    public function toggle() {
+        if (PHP_SAPI !== 'cli' && $_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect(admin_url('Category'));
+        }
+        if (!$this->hasPermission('category')) {
+            $this->adminDisplay('no_permission', ['admin' => $this->getAdmin()]);
+            return;
+        }
+        $id    = (int)input('id', 0, 'post');
+        $field = (string)input('field', '', 'post');
+        if ($id <= 0 || !in_array($field, ['status', 'is_visible'], true)) {
+            redirect(admin_url('Category') . '&error=' . urlencode('切换参数无效'));
+        }
+        $categoryModel = $this->model('Category');
+        $category = $categoryModel->findById($id);
+        if (!is_array($category)) {
+            redirect(admin_url('Category') . '&error=' . urlencode('栏目不存在'));
+        }
+        if (!$categoryModel->hasColumn($field)) {
+            redirect(admin_url('Category') . '&error=' . urlencode('当前数据库缺少该字段'));
+        }
+        $current  = (int)($category[$field] ?? 1) === 1 ? 1 : 0;
+        $valueRaw = (string)input('value', '', 'post');
+        $next     = $valueRaw === '' ? ($current === 1 ? 0 : 1) : ((int)$valueRaw === 1 ? 1 : 0);
+        if ($next !== $current) {
+            $categoryModel->updateById($id, [$field => $next]);
+            try {
+                Log::record('category', 'toggle', $id, (string)($category['name'] ?? ''));
+            } catch (\Throwable $e) {
+            }
+            \qbcms\Core\StaticHtml::trigger('category', [
+                'id'    => $id,
+                'alias' => (string)($category['alias'] ?? ''),
+            ], 'edit');
+        }
+        redirect(admin_url('Category') . '&saved=1');
     }
 
     /**
