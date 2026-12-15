@@ -195,6 +195,29 @@ $tag = $model->findById($id);
             return;
         }
 
+// v1.10.1：片段内允许写系统标签，保存前先做结构校验与能力边界校验，
+        // 避免语法错误在页面上表现为「空白」或「残留标签」而难以自查
+        if (($data['data_source'] ?? '') === 'html') {
+            $check = $this->validateFragmentContent($data['tpl_content']);
+            if (!$check['valid']) {
+                $this->adminDisplay('custom_content_edit', [
+                    'tag' => [
+                        'id'          => $id,
+                        'tag_name'    => $data['tag_name'],
+                        'tag_desc'    => $data['tag_desc'],
+                        'data_source' => 'html',
+                        'tpl_content' => $data['tpl_content'],
+                        'cache_time'  => $data['cache_time'],
+                        'status'      => $data['status'],
+                    ],
+                    'isEdit' => $id > 0,
+                    'error'  => '内容语法错误：' . $check['message'],
+                    'admin'  => $this->getAdmin(),
+                ]);
+                return;
+            }
+        }
+
         $ok = $model->saveTag($data, $id);
 
         if ($ok) {
@@ -203,6 +226,19 @@ $tag = $model->findById($id);
                 $model->clearTagCache($oldName);
             }
             $model->clearTagCache($data['tag_name']);
+
+            // 缓存与静态页联动（v1.10.1）：片段可被任意页面引用，无法逐页定位，
+            // 因此保存后统一清页面输出缓存（tpl/slider/tag）；静态化开启时清空静态产物，
+            // 让全站暂时走动态渲染，管理员再按需一键重建，避免前台长期显示旧片段。
+            $this->clearTplCache();
+            if (function_exists('html_static_enabled') && html_static_enabled()) {
+                try {
+                    (new \qbcms\Core\StaticHtml())->clearAll();
+                } catch (\Throwable $e) {
+                    // 静态产物清理失败不应影响保存结果
+                }
+            }
+
             redirect(admin_url('CustomTag', 'index', ['saved' => 1]));
         }
 
@@ -251,6 +287,28 @@ $errorMsg = ($exists && (int)$exists['id'] !== $id) ? '内容标识已存在，�
             'error'     => $errorMsg,
             'admin'     => $this->getAdmin(),
         ]);
+    }
+
+/**
+     * 校验「自定义内容」片段语法（v1.10.1）
+     *
+     * 片段在渲染时只经过块标签解析（{qbcms:xxx}），不经过 include / {if} / {foreach}
+     * 处理，这些语法写进片段只会原样露出，故在保存前直接拒绝并给出可读原因。
+     *
+     * @param string $content 片段内容
+     * @return array ['valid'=>bool, 'message'=>string]
+     */
+    private function validateFragmentContent($content) {
+        $content = (string)$content;
+
+        if (preg_match('/\{include:[^}]*\}/', $content)) {
+            return ['valid' => false, 'message' => '片段内不支持 {include:...}，请直接写 HTML；公共结构请放进模板文件'];
+        }
+        if (preg_match('/\{if[\s}]/', $content) || strpos($content, '{foreach') !== false) {
+            return ['valid' => false, 'message' => '片段内不支持 {if}/{foreach}（这两个语法只在外层模板阶段解析），如需条件判断请在模板里写'];
+        }
+
+        return \qbcms\Core\TemplateTags::validate($content);
     }
 
     /**

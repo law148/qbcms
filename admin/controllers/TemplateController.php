@@ -392,82 +392,11 @@ class TemplateController extends Controller
     }
 
     /**
-     * 校验模板标签闭合
+     * 校验模板标签闭合（v1.10.1 起委托公共校验器，与「自定义内容」片段共用同一套规则）
      * @return array ['valid' => bool, 'message' => string, 'line' => int|null]
      */
     private function validateTemplateTags($content) {
-        $lines = explode("\n", $content);
-        $stack = [];
-        $lineNum = 1;
-
-        // 逐行扫描
-        foreach ($lines as $line) {
-            // 匹配成对标签：{qbcms:xxx ...} ... {/qbcms:xxx}
-            // 先找开标签
-            if (preg_match_all('/\{qbcms:(\w+)[^}]*\}/', $line, $openMatches, PREG_OFFSET_CAPTURE)) {
-                foreach ($openMatches[1] as $match) {
-                    $tag = $match[0];
-                    // 排除自闭合或伪标签（如 guestbook_pagination 不需要闭合）
-                    $noClose = [
-                        'guestbook_pagination', 'pagination',
-                        // 站点变量（单标签，直接替换，无需闭合）
-                        'site_name', 'site_keywords', 'site_description',
-                        'site_name_global', 'site_keywords_global', 'site_description_global',
-                        'site_email', 'site_qq', 'site_wechat', 'site_url', 'site_icp', 'site_beian',
-                        'site_copyright', 'site_status', 'site_close_reason', 'site_logo', 'site_stats_code',
-                        'contact_phone', 'contact_address', 'contact_wechat_qrcode',
-                        'guestbook_name', 'guestbook_url', 'guestbook_keywords', 'guestbook_description', 'guestbook_image',
-                        'page_url',
-                    ];
-                    // slider 单形式（含 name 属性）无需闭合，闭合形式（如 id 属性）需配对
-                    if ($tag === 'slider' && strpos($line, 'name=') !== false) {
-                        continue;
-                    }
-                    if (!in_array($tag, $noClose)) {
-                        $stack[] = ['tag' => $tag, 'line' => $lineNum];
-                    }
-                }
-            }
-            // 找闭标签
-            if (preg_match_all('/\{\/qbcms:(\w+)\}/', $line, $closeMatches, PREG_OFFSET_CAPTURE)) {
-                foreach ($closeMatches[1] as $match) {
-                    $tag = $match[0];
-                    if (empty($stack)) {
-                        return ['valid' => false, 'message' => '多余的闭合标签 {/qbcms:' . $tag . '}', 'line' => $lineNum];
-                    }
-                    $last = array_pop($stack);
-                    if ($last['tag'] !== $tag) {
-                        return [
-                            'valid'   => false,
-                            'message' => '标签不匹配：开启 {qbcms:' . $last['tag'] . '}（第' . $last['line'] . '行）与关闭 {/qbcms:' . $tag . '}（第' . $lineNum . '行）不配对',
-                            'line'    => $lineNum,
-                        ];
-                    }
-                }
-            }
-            $lineNum++;
-        }
-
-        if (!empty($stack)) {
-            $last = end($stack);
-            return ['valid' => false, 'message' => '标签未闭合：{qbcms:' . $last['tag'] . '}（第' . $last['line'] . '行）', 'line' => $last['line']];
-        }
-
-        // 检查 {if} / {/if} 配对（简单计数）
-        $ifOpen = substr_count($content, '{if');
-        $ifClose = substr_count($content, '{/if}');
-        if ($ifOpen !== $ifClose) {
-            return ['valid' => false, 'message' => '{if} 与 {/if} 数量不匹配（开启 ' . $ifOpen . '，关闭 ' . $ifClose . '）'];
-        }
-
-        // 检查 {foreach} / {/foreach} 配对
-        $forOpen = substr_count($content, '{foreach');
-        $forClose = substr_count($content, '{/foreach}');
-        if ($forOpen !== $forClose) {
-            return ['valid' => false, 'message' => '{foreach} 与 {/foreach} 数量不匹配（开启 ' . $forOpen . '，关闭 ' . $forClose . '）'];
-        }
-
-        return ['valid' => true, 'message' => ''];
+        return \qbcms\Core\TemplateTags::validate($content);
     }
 
     /**

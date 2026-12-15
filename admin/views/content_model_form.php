@@ -412,13 +412,13 @@ foreach ($fieldTypes as $tName => $tDef) {
                                 <?php endif; ?>
 </td>
                             <td class="cm-center">
+                                <input type="checkbox" name="fields[<?php echo $i; ?>][searchable]" value="1"
+                                       <?php echo $fSearch ? 'checked' : ''; ?>>
+                            </td>
+                            <td class="cm-center">
                                 <input type="number" name="fields[<?php echo $i; ?>][sort_order]"
                                        value="<?php echo (int)(isset($fdef['sort_order']) ? $fdef['sort_order'] : 0); ?>"
                                        class="cm-in cm-sort" min="0" step="1" placeholder="0">
-                            </td>
-                            <td class="cm-center">
-                                <input type="checkbox" name="fields[<?php echo $i; ?>][searchable]" value="1"
-                                       <?php echo $fSearch ? 'checked' : ''; ?>>
                             </td>
                             <td class="cm-center">
                                 <?php if ($fLocked): ?>

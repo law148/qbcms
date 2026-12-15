@@ -41,8 +41,16 @@
             <button type="button" class="btn btn-sm btn-primary" onclick="doSave()">保存</button>
         </div>
     </div>
-    <div class="panel-body" style="padding:0;">
-        <textarea id="editor" style="width:100%;min-height:520px;font-family:'SF Mono',Monaco,monospace;font-size:13px;line-height:1.6;border:none;outline:none;padding:16px;resize:vertical;box-sizing:border-box;background:#0f172a;color:#e2e8f0;" spellcheck="false"><?php echo e($content); ?></textarea>
+    <div class="panel-body" style="padding:0;background:#0f172a;">
+        <div style="display:flex;align-items:stretch;">
+            <!-- 行号栏：与右侧编辑区同字号同行高，随编辑区滚动同步（见页面底部脚本） -->
+            <pre id="gutter" aria-hidden="true" style="margin:0;padding:16px 10px 16px 14px;min-width:56px;text-align:right;color:#64748b;background:#0b1220;border-right:1px solid #1e293b;font-family:'SF Mono',Monaco,monospace;font-size:13px;line-height:20.8px;overflow:hidden;user-select:none;box-sizing:border-box;height:520px;"></pre>
+            <textarea id="editor" wrap="off" style="flex:1;min-height:520px;height:520px;font-family:'SF Mono',Monaco,monospace;font-size:13px;line-height:20.8px;border:none;outline:none;padding:16px;resize:none;box-sizing:border-box;background:#0f172a;color:#e2e8f0;overflow:auto;white-space:pre;" spellcheck="false"><?php echo e($content); ?></textarea>
+        </div>
+        <style>
+            #gutter .gl { display:block; height:20.8px; }
+            #gutter .gl-error { color:#f87171; font-weight:700; background:rgba(248,113,113,.14); border-radius:2px; }
+        </style>
     </div>
 </div>
 
@@ -106,6 +114,8 @@ function doSave() {
                     setTimeout(function() { location.reload(); }, 800);
                 } else {
                     msg.innerHTML = '<span style="color:#dc2626;">&#10007; ' + res.message + '</span>';
+                    // 报错带行号时，把编辑区滚到该行并在行号栏标红
+                    if (res.line) { jumpToLine(parseInt(res.line, 10)); }
                 }
             } catch(e) {
                 msg.innerHTML = '<span style="color:#dc2626;">&#10007; 请求失败</span>';
@@ -139,6 +149,40 @@ function doRestore(backupName) {
     };
     xhr.send('file=<?php echo urlencode($file); ?>&theme=<?php echo urlencode($theme); ?>&backup=' + encodeURIComponent(backupName) + '&_token=<?php echo csrf_token(); ?>');
 }
+
+/* ===== 行号栏：与编辑区滚动同步，报错按行号定位 ===== */
+var editorEl = document.getElementById('editor');
+var gutterEl = document.getElementById('gutter');
+var gutterErrorLine = 0;
+var GUTTER_LINE_PX = 20.8;
+
+function updateGutter() {
+    var lines = editorEl.value.split('\n').length;
+    var html = '';
+    for (var i = 1; i <= lines; i++) {
+        html += '<span class="gl' + (i === gutterErrorLine ? ' gl-error' : '') + '">' + i + '</span>';
+    }
+    gutterEl.innerHTML = html;
+    gutterEl.scrollTop = editorEl.scrollTop;
+}
+
+function jumpToLine(n) {
+    n = parseInt(n, 10);
+    if (!n || n < 1) return;
+    gutterErrorLine = n;
+    updateGutter();
+    editorEl.scrollTop = Math.max(0, (n - 1) * GUTTER_LINE_PX - editorEl.clientHeight / 2);
+    gutterEl.scrollTop = editorEl.scrollTop;
+    var lines = editorEl.value.split('\n');
+    var idx = 0;
+    for (var i = 0; i < n - 1 && i < lines.length; i++) { idx += lines[i].length + 1; }
+    editorEl.focus();
+    editorEl.setSelectionRange(idx, idx);
+}
+
+editorEl.addEventListener('scroll', function () { gutterEl.scrollTop = editorEl.scrollTop; });
+editorEl.addEventListener('input', updateGutter);
+updateGutter();
 
 // Tab 键支持
 document.getElementById('editor').addEventListener('keydown', function(e) {

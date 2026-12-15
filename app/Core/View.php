@@ -50,6 +50,15 @@ class View
     /** 分页 HTML（由标签解析器设置，供标签输出） */
     private $paginationHtml = '';
 
+    /** 片段（自定义内容）嵌套展开的最大层数：防御自引用与循环引用 */
+    const MAX_FRAGMENT_DEPTH = 5;
+
+    /** 当前片段展开深度（单次渲染内有效） */
+    private $fragmentDepth = 0;
+
+    /** 当前正在展开的片段名栈（name => true），用于识别自引用/循环引用 */
+    private $fragmentStack = [];
+
     /**
      * 设置分页 HTML（供标签解析器跨调用存储）
      */
@@ -135,6 +144,29 @@ class View
      */
     public static function isOfficialEdition() {
         return self::$officialEdition;
+    }
+
+    /**
+     * 需要成对闭合的标签名清单（v1.10.1）
+     *
+     * 单一事实来源：取 getTagRegistry() 中示例含 `{/qbcms:标签名}` 的条目，
+     * 外加始终支持成对写法的 custom。模板编辑器与「自定义内容」片段的保存校验
+     * 只对这份清单里的标签要求闭合，其余一律按单标签处理（站点变量、search_url、
+     * tag_cloud_url、page_url、guestbook_pagination、插件单标签等），避免误报。
+     *
+     * @return array
+     */
+    public static function blockTagNames() {
+        $names = [];
+        foreach (self::getTagRegistry() as $name => $meta) {
+            if (!empty($meta['example']) && strpos((string)$meta['example'], '{/qbcms:' . $name . '}') !== false) {
+                $names[(string)$name] = true;
+            }
+        }
+        $names['custom'] = true;
+        // 分页标签未进入标签手册注册表，但模板统一按成对写法使用，纳入需闭合清单
+        $names['guestbook_pagination'] = true;
+        return array_keys($names);
     }
 
     /**
@@ -888,7 +920,9 @@ if ($useCache && $cacheKey !== '') {
         // 的后缀误当作属性，导致 (\w+) 回溯后把整页内容吞进块标签
         $pattern = '/\{qbcms:(\w+)(\s[^}]*)?\}(.*?)\{\/qbcms:\1\}/s';
 
-        while (preg_match($pattern, $html)) {
+        // 轮次上限：防御异常输入（含片段互相引用）导致的无限替换，正常页面远小于该值
+        $rounds = 0;
+        while (preg_match($pattern, $html) && $rounds++ < 200) {
             $html = preg_replace_callback($pattern, function ($matches) use ($data) {
                 $tag = $matches[1];
                 $attrStr = $matches[2];
@@ -988,7 +1022,9 @@ if ($useCache && $cacheKey !== '') {
                     // 内容片段无内容时静默输出空；数据源型保持原样，交由块级写法或下游处理
                     return (($tag['data_source'] ?? '') === 'html') ? '' : $matches[0];
                 }
-                return $this->parseCustomTag('', $attrs, $data);
+                // 与块级写法保持一致：输出再经块解析（含嵌套片段），带自引用/深度防护
+                $out = $this->parseCustomTag('', $attrs, $data);
+                return $this->expandFragment($out, $name, $data);
             }, $html);
         }
         return $html;
@@ -1051,9 +1087,10 @@ if ($useCache && $cacheKey !== '') {
                 break;
             case 'html':
                 // 内容片段（v1.9.1 条目 5）：不绑定数据源、不查库，直接输出后台配置的内容。
-                // 片段内可写 HTML 与站点变量（如 {qbcms:site_xxx}），由后续 parseSiteVars 替换；
-                // 片段的维护者是后台管理员，与「模板编辑」同级的受信输入。
-                $result = (string)$loopTpl;
+                // v1.10.1：片段内允许写系统标签（arclist/catlist/slider 等），经 expandFragment()
+                // 受控展开——带自引用栈与最大深度，片段互相引用时不会无限递归；
+                // 维护者是后台管理员，与「模板编辑」同级受信输入。
+                $result = $this->expandFragment((string)$loopTpl, $name, $data);
                 break;
             default:
                 return '';
@@ -1067,6 +1104,43 @@ if ($useCache && $cacheKey !== '') {
             @file_put_contents($cacheFile, $result);
         }
         return $result;
+    }
+
+    /**
+     * 受控展开片段（自定义内容）内的系统标签
+     *
+     * 片段由后台维护（受信输入），内部允许写 {qbcms:arclist}、{qbcms:catlist} 等系统标签；
+     * 这里把片段内容交给块标签解析器展开，并施加两道防护：
+     *   - 自引用栈：片段 A 展开期间再引用 A（直接或经由 B 间接引用）直接输出空，杜绝自循环；
+     *   - 最大深度：嵌套层数超过 MAX_FRAGMENT_DEPTH 时输出空，避免深层互相引用拖垮渲染。
+     *
+     * @param string $html 片段内容（或已渲染结果）
+     * @param string $name 片段名，用于自引用检测
+     * @param array  $data 上下文数据
+     * @return string 展开后的 HTML
+     */
+    private function expandFragment($html, $name, $data = []) {
+        if ($html === '') {
+            return '';
+        }
+        if ($this->fragmentDepth >= self::MAX_FRAGMENT_DEPTH) {
+            return '';
+        }
+        if ($name !== '' && isset($this->fragmentStack[$name])) {
+            return '';
+        }
+        if ($name !== '') {
+            $this->fragmentStack[$name] = true;
+        }
+        $this->fragmentDepth++;
+        try {
+            return $this->parseBlockTags($html, $data);
+        } finally {
+            $this->fragmentDepth--;
+            if ($name !== '') {
+                unset($this->fragmentStack[$name]);
+            }
+        }
     }
 
     /**
