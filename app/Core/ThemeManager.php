@@ -91,6 +91,7 @@ class ThemeManager
                 'name'         => $entry,
                 'title'        => $meta !== null && !empty($meta['title']) ? (string)$meta['title'] : $entry,
                 'version'      => $meta !== null && !empty($meta['version']) ? (string)$meta['version'] : '',
+                'author'       => $meta !== null && !empty($meta['author']) ? (string)$meta['author'] : '',
                 'parent'       => $meta !== null && !empty($meta['parent']) ? (string)$meta['parent'] : '',
                 'has_manifest' => $meta !== null,
                 'installed'    => true,

@@ -261,6 +261,26 @@ class ThemeChannel
             $row['installed']     = true;
             $row['remote_status'] = 'none';
             $row['remote_version'] = '';
+
+            // v1.11.1：来源与作者（与插件列表口径一致）
+            //   内置主题 → builtin；远端清单同名且 official → official；其余带清单的本地主题 → contribution
+            $remoteEntry = isset($remote[$name]) ? $remote[$name] : null;
+            $author = isset($theme['author']) ? (string)$theme['author'] : '';
+            if ($author === '' && $remoteEntry !== null && isset($remoteEntry['author'])) {
+                $author = (string)$remoteEntry['author'];
+            }
+            $row['author'] = $author;
+            if (!empty($theme['builtin'])) {
+                $row['source']   = 'builtin';
+                $row['official'] = true;
+            } elseif ($remoteEntry !== null) {
+                $row['official'] = !empty($remoteEntry['official']);
+                $row['source']   = $row['official'] ? 'official' : 'contribution';
+            } else {
+                $row['official'] = false;
+                $row['source']   = !empty($theme['has_manifest']) ? 'contribution' : '';
+            }
+
             if (isset($remote[$name])) {
                 $latest = (string)$remote[$name]['latest_version'];
                 $row['remote_version'] = $latest;
@@ -290,6 +310,9 @@ class ThemeChannel
                 'builtin'       => false,
                 'screenshot'    => '',
                 'supports'      => [],
+                'author'        => isset($entry['author']) ? (string)$entry['author'] : '',
+                'official'      => !empty($entry['official']),
+                'source'        => !empty($entry['official']) ? 'official' : 'contribution',
                 'remote_status' => 'installable',
                 'remote_version' => $entry['latest_version'],
             ];

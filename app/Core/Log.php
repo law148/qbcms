@@ -341,6 +341,31 @@ class Log
     }
 
     /**
+     * 每日最多执行一次的自动清理（无 Cron 也能生效）
+     *
+     * 用 cache 目录的时间戳做节流标记：后台控制台首次访问触发，24 小时内不重复执行。
+     * 有外部计划任务时可直接调用 autoClean()，二者互不冲突。
+     *
+     * @return int 本次标记删除条数
+     */
+    public static function runDailyCleanup()
+    {
+        $dir = defined('CACHE_PATH') ? CACHE_PATH : sys_get_temp_dir();
+        $marker = rtrim($dir, '/\\') . '/log_cleanup.stamp';
+        $last = is_file($marker) ? (int)@file_get_contents($marker) : 0;
+        if ($last > 0 && (time() - $last) < 86400) {
+            return 0;
+        }
+        @file_put_contents($marker, (string)time());
+        $cleaned = self::autoClean();
+        // N1：敏感词命中日志同样按保留天数清理（函数在 Helper/Security.php，缺失时跳过）
+        if (function_exists('prune_sensitive_word_hits')) {
+            prune_sensitive_word_hits(90);
+        }
+        return $cleaned;
+    }
+
+    /**
      * 恢复已标记删除的单条日志（仅超级管理员可执行）
      *
      * @param int $id 日志 ID

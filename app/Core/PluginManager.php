@@ -1807,7 +1807,7 @@ class PluginManager
      * @param  string $sql 已完成 {PREFIX} 替换的 SQL 文本
      * @return array<int,string> 去除注释与首尾空白后的非空语句列表
      */
-    private function splitSqlStatements($sql)
+    public static function splitSqlStatements($sql)
     {
         $statements = [];
         $buffer = '';

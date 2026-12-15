@@ -16,6 +16,14 @@ function member_is_logged_in() {
         return false;
     }
 
+    // v1.11.0：请求内静态缓存。本函数在模板渲染、缓存后缀、多个列表标签中被反复调用，
+    // 每次回查会员状态会把查询数成倍放大；按会员 ID 缓存一次即可，登录/登出切换 ID 时自动失效。
+    static $statusCache = [];
+    $memberId = (int)$_SESSION['member_id'];
+    if (isset($statusCache[$memberId])) {
+        return $statusCache[$memberId];
+    }
+
     // B4：回查数据库 status，账号被禁用/删除后旧登录态立即失效
     $db = \qbcms\Core\Database::getInstance();
     $memberTable = $db->table('members');
@@ -29,9 +37,11 @@ function member_is_logged_in() {
                 unset($_SESSION[$key]);
             }
         }
+        $statusCache[$memberId] = false;
         return false;
     }
 
+    $statusCache[$memberId] = true;
     return true;
 }
 

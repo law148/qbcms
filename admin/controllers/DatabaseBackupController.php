@@ -396,11 +396,12 @@ class DatabaseBackupController extends Controller
                 return ['success' => false, 'message' => '无法读取备份文件'];
             }
 
-            // 拆分多条语句（简单分号分割，忽略引号内分号）
-            $lines = preg_split('/;\s*\n/', $sql, -1, PREG_SPLIT_NO_EMPTY);
+            // M-03：复用插件安装器的 SQL 切分器（识别引号、注释与 MySQL 条件注释，
+            // 避免字符串/注释里的分号把一条语句截断导致恢复中断）
+            $lines = \qbcms\Core\PluginManager::splitSqlStatements($sql);
             foreach ($lines as $stmt) {
                 $stmt = trim($stmt);
-                if ($stmt === '' || stripos($stmt, '-- ') === 0) {
+                if ($stmt === '') {
                     continue;
                 }
                 $pdo->exec($stmt);

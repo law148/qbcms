@@ -72,6 +72,27 @@ class PluginController extends Controller
         // 三方合并：远端清单 + 已安装 + 本地磁盘 → 可安装 / 可升级 / 已最新 标注
         $plugins = PluginChannel::mergeStatus($remote, $installed, $disk);
 
+        // 第三方插件的作者以市场投稿记录为准，避免安装包清单作者与投稿会员两套口径。
+        if (class_exists('\\plugin\\market\\core\\MarketSubmission')) {
+            foreach ($plugins as $pluginName => &$pluginRow) {
+                if (!empty($pluginRow['official'])) {
+                    continue;
+                }
+                try {
+                    $submission = \plugin\market\core\MarketSubmission::submissionFor('plugin', (string)$pluginName);
+                    if ($submission) {
+                        $pluginRow['author'] = \plugin\market\core\MarketSubmission::displayAuthor(
+                            $submission,
+                            (string)($pluginRow['author'] ?? '')
+                        );
+                    }
+                } catch (\Throwable $e) {
+                    // 投稿记录不可用时保留清单作者，不影响应用中心
+                }
+            }
+            unset($pluginRow);
+        }
+
         // Tab 过滤：list（全部）/ installed（已安装）/ market（远端可安装或可升级）
         if ($tab === 'installed') {
             $plugins = array_filter($plugins, function ($p) {

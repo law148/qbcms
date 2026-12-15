@@ -299,10 +299,38 @@ class AdminRoleModel extends Model
      * @param array $perms 权限数组
      * @return string '*' 或 JSON 字符串
      */
-    public static function encodePermissions($perms) {
+public static function encodePermissions($perms) {
         if (in_array('*', $perms)) {
             return '*';
         }
         return json_encode(array_values(array_unique($perms)));
+    }
+
+    /**
+     * 计算提交权限集中超出操作者自身权限的项（M-01 提权防护）
+     *
+     * 操作者为 '*' 时视为全权，不设限；否则逐项比对，通配 '*' 本身也算越权，
+     * 避免非超管通过伪造 POST 把角色写成全权。
+     *
+     * @param array $perms      提交的权限集
+     * @param array $actorPerms 操作者当前权限集
+     * @return array 超出的权限项（去重）
+     */
+    public static function excessPerms($perms, $actorPerms) {
+        $actor = array_map('strval', (array)$actorPerms);
+        if (in_array('*', $actor, true)) {
+            return [];
+        }
+        $excess = [];
+        foreach ((array)$perms as $p) {
+            $p = (string)$p;
+            if ($p === '') {
+                continue;
+            }
+            if (!in_array($p, $actor, true)) {
+                $excess[] = $p;
+            }
+        }
+        return array_values(array_unique($excess));
     }
 }

@@ -319,6 +319,8 @@ KindEditor.ready(function(K) {
         imageSizeLimit: '<?php echo \qbcms\Core\MediaPicker::clientImageSizeLimit(); ?>',
         fileManagerJson: '<?php echo media_browse_url(); ?>',
         allowFileManager: true,
+        // v1.11.0：正文区字号与 TinyMCE 对齐（原为浏览器默认，观感偏小）
+        cssData: 'body{font-size:14px;line-height:1.7;}',
         filterMode: false,
         items: [
             'source', '|', 'undo', 'redo', '|', 'preview', 'print', 'template', 'code', 'cut', 'copy', 'paste',

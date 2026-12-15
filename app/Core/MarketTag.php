@@ -88,8 +88,28 @@ class MarketTag
     {
         $title  = self::h($item['title']);
         $desc   = self::h(self::short($item['description'], 88));
-        $author = self::h($item['author']);
-        $badge  = $item['official'] ? '<span class="market-badge">官方</span>' : '';
+        $authorText = (string)($item['author'] ?? '');
+        $official = !empty($item['official']);
+        if (!$official && class_exists('\\plugin\\market\\core\\MarketSubmission')) {
+            try {
+                $submission = \plugin\market\core\MarketSubmission::submissionFor(
+                    (string)($item['type'] ?? ''),
+                    (string)($item['name'] ?? ''),
+                    (string)($item['latest_version'] ?? '')
+                );
+                if ($submission) {
+                    $authorText = \plugin\market\core\MarketSubmission::displayAuthor($submission, $authorText);
+                }
+            } catch (\Throwable $e) {
+                // 市场页保持可用，投稿人解析失败时回退到清单作者
+            }
+        }
+        $author = self::h($authorText);
+        $badge = $official
+            ? '<span class="market-badge is-official">官方</span>'
+            : '<span class="market-badge is-submitted">投稿</span>';
+        $detailUrl = '/market/' . ($item['type'] === 'theme' ? 'theme' : 'plugin')
+            . '/' . rawurlencode((string)$item['name']);
 
         $cover = '';
         if (!empty($item['cover'])) {
@@ -120,6 +140,7 @@ class MarketTag
         }
 
         $actions = '';
+        $actions .= '<a class="btn btn-ghost btn-sm" href="' . self::h($detailUrl) . '">详情</a>';
         if ($item['download_url'] !== '') {
             $actions .= '<a class="btn btn-primary btn-sm" href="' . self::h($item['download_url'])
                 . '" rel="nofollow">下载</a>';
@@ -131,16 +152,17 @@ class MarketTag
 
         $foot = '';
         if ($author !== '') {
-            $foot .= '<span class="market-author">' . $author . '</span>';
+            $foot .= '<span class="market-author"><span class="market-author-label">'
+                . ($official ? '官方发布' : '投稿者') . '</span> · ' . $author . '</span>';
         }
         if ($actions !== '') {
             $foot .= '<span class="market-actions">' . $actions . '</span>';
         }
 
         return '<article class="market-card reveal" data-market-item="' . self::h($item['name']) . '">'
-            . '<span class="market-cover">' . $cover . '</span>'
+            . '<a class="market-cover market-cover-link" href="' . self::h($detailUrl) . '">' . $cover . '</a>'
             . '<div class="market-body">'
-            . '<h3 class="market-title">' . $title . $badge . '</h3>'
+            . '<h3 class="market-title"><a href="' . self::h($detailUrl) . '">' . $title . '</a>' . $badge . '</h3>'
             . ($desc !== '' ? '<p class="market-desc">' . $desc . '</p>' : '')
             . '<div class="market-meta">' . $metaHtml . '</div>'
             . $req

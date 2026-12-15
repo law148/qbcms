@@ -221,9 +221,10 @@ $__zipEnabled  = !empty($zipEnabled);
         <table class="data-table appcenter-table" style="margin-bottom:0;">
             <thead>
                 <tr>
-                    <th style="width:300px;">主题</th>
+                    <th style="width:260px;">主题</th>
                     <th style="width:110px;">版本</th>
-                    <th style="width:140px;">状态</th>
+                    <th style="width:100px;">作者</th>
+                    <th style="width:120px;">状态</th>
                     <th>操作</th>
                 </tr>
             </thead>
@@ -233,11 +234,16 @@ $__zipEnabled  = !empty($zipEnabled);
                     <td>
                         <strong><?php echo e($theme['title']); ?></strong>
                         <span class="appcenter-sub"><?php echo e($theme['name']); ?></span>
+                        <?php $themeSource = (string)($theme['source'] ?? ''); ?>
+                        <?php if ($themeSource === 'builtin' || !empty($theme['builtin'])): ?>
+                        <span class="badge badge-muted">内置</span>
+                        <?php elseif (!empty($theme['official'])): ?>
+                        <span class="badge badge-success">官方</span>
+                        <?php elseif ($themeSource === 'contribution'): ?>
+                        <span class="badge badge-info">投稿</span>
+                        <?php endif; ?>
                         <?php if (!empty($theme['parent'])): ?>
                         <span class="badge badge-muted" title="父主题">父：<?php echo e($theme['parent']); ?></span>
-                        <?php endif; ?>
-                        <?php if (!empty($theme['builtin'])): ?>
-                        <span class="badge badge-muted">内置</span>
                         <?php endif; ?>
                     </td>
                     <td>
@@ -250,6 +256,7 @@ $__zipEnabled  = !empty($zipEnabled);
                             v<?php echo e((string)($theme['remote_version'] ?? '')); ?>
                         <?php endif; ?>
                     </td>
+                    <td><?php echo e(($theme['author'] ?? '') !== '' ? $theme['author'] : '未知'); ?></td>
                     <td>
                         <?php if (!empty($theme['current'])): ?>
                         <span class="badge badge-success">当前启用</span>

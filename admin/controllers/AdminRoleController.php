@@ -105,10 +105,21 @@ if (empty($name)) {
             redirect(admin_url('AdminRole', 'form', ['id' => $id > 0 ? $id : 0, 'error' => urlencode('角色名称不能为空')]));
         }
 
-        // M1 修复：仅超管可设置超管角色或编辑超管角色
+// M1 修复：仅超管可设置超管角色或编辑超管角色
         $currentPerms = $_SESSION['admin_permissions'] ?? [];
         if (($isSuper == 1 || $id == 1) && !in_array('*', $currentPerms)) {
             redirect(admin_url('AdminRole', 'index', ['error' => urlencode('无权限操作超管角色')]));
+        }
+
+        // M-01 修复：非超管提交的权限集必须是自身权限子集，且不得含通配 '*'（否则等同提权）
+        if ($isSuper != 1 && $id != 1) {
+            $excess = AdminRoleModel::excessPerms($perms, $currentPerms);
+            if (!empty($excess)) {
+                Log::record('role', 'deny', $id, $name);
+                redirect(admin_url('AdminRole', 'index', [
+                    'error' => urlencode('不能分配超出自身权限的项：' . implode(',', array_slice($excess, 0, 5))),
+                ]));
+            }
         }
 
         // 处理权限

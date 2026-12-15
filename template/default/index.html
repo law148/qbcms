@@ -35,7 +35,12 @@
     <script>
     document.addEventListener('DOMContentLoaded', function() {
         var wrapper = document.querySelector('.swiper-wrapper');
-        if (!wrapper || !wrapper.querySelector('.swiper-slide')) return;
+        if (!wrapper || !wrapper.querySelector('.swiper-slide')) {
+            // v1.11.1：轮播停用或无子项时隐藏整个容器，避免留下空白区块与分页/箭头按钮
+            var box = document.querySelector('.swiper-container');
+            if (box) box.style.display = 'none';
+            return;
+        }
         // 读取服务器输出的轮播配置，并移除配置元素避免影响轮播结构
         var cfg = wrapper.querySelector('.slider-config');
         var effect = cfg ? cfg.getAttribute('data-effect') || 'slide' : 'slide';

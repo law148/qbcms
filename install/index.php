@@ -268,6 +268,16 @@ member_read INTEGER NOT NULL DEFAULT 0,
             is_top INTEGER DEFAULT 0
         )";
 
+        // v1.11.0：文章表索引随安装落地（与 ModelStore::ensureCoreIndexes 保持一致，纯安装即生效）
+        $sqls['articles_category_idx'] = "CREATE INDEX IF NOT EXISTS {$prefix}articles_category_idx ON {$prefix}articles(category_id, status, create_time)";
+        $sqls['articles_status_idx'] = "CREATE INDEX IF NOT EXISTS {$prefix}articles_status_idx ON {$prefix}articles(status, create_time)";
+        $sqls['articles_c1_idx'] = "CREATE INDEX IF NOT EXISTS {$prefix}articles_c1_idx ON {$prefix}articles(status, member_only, is_top DESC, create_time DESC, id DESC)";
+        $sqls['articles_c2_idx'] = "CREATE INDEX IF NOT EXISTS {$prefix}articles_c2_idx ON {$prefix}articles(is_top DESC, sort_order ASC, id DESC)";
+        $sqls['articles_d1_idx'] = "CREATE INDEX IF NOT EXISTS {$prefix}articles_d1_idx ON {$prefix}articles(status, member_only, is_top DESC, id DESC)";
+        $sqls['articles_d4_idx'] = "CREATE INDEX IF NOT EXISTS {$prefix}articles_d4_idx ON {$prefix}articles(status, member_id, is_top DESC, sort_order ASC, id DESC)";
+        $sqls['articles_c3_idx'] = "CREATE INDEX IF NOT EXISTS {$prefix}articles_c3_idx ON {$prefix}articles(category_id, is_top DESC, sort_order ASC, id DESC)";
+        $sqls['articles_c4_idx'] = "CREATE INDEX IF NOT EXISTS {$prefix}articles_c4_idx ON {$prefix}articles(status, category_id, is_top DESC, create_time DESC, id DESC)";
+
         $sqls['members'] = "CREATE TABLE IF NOT EXISTS {$prefix}members (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             username TEXT NOT NULL UNIQUE,
@@ -603,6 +613,7 @@ reply_time INTEGER DEFAULT 0,
         )";
         $sqls['custom_tags_idx'] = "CREATE INDEX IF NOT EXISTS {$prefix}custom_tags_status_idx ON {$prefix}custom_tags(status, tag_name)";
 
+
         $sqls['updates'] = "CREATE TABLE IF NOT EXISTS {$prefix}updates (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             old_version TEXT NOT NULL DEFAULT '',
@@ -677,6 +688,11 @@ $sqls['model_fields_ukey'] = "CREATE UNIQUE INDEX IF NOT EXISTS {$prefix}model_f
         $sqls['business_member_idx'] = "CREATE INDEX IF NOT EXISTS {$prefix}business_member_idx ON {$prefix}business(member_id, status, create_time)";
         $sqls['business_type_idx'] = "CREATE INDEX IF NOT EXISTS {$prefix}business_type_idx ON {$prefix}business(biz_type, status)";
         $sqls['business_target_idx'] = "CREATE INDEX IF NOT EXISTS {$prefix}business_target_idx ON {$prefix}business(model, target_id)";
+        // v1.11.0：业务表索引随安装落地（后台工作台/会员中心按 id 排序）
+        $sqls['business_status_idx'] = "CREATE INDEX IF NOT EXISTS {$prefix}business_status_idx ON {$prefix}business(status, id DESC)";
+        $sqls['business_member_id_idx'] = "CREATE INDEX IF NOT EXISTS {$prefix}business_member_id_idx ON {$prefix}business(member_id, id DESC)";
+        $sqls['business_type_status_idx'] = "CREATE INDEX IF NOT EXISTS {$prefix}business_type_status_idx ON {$prefix}business(biz_type, status, id DESC)";
+        $sqls['business_handler_idx'] = "CREATE INDEX IF NOT EXISTS {$prefix}business_handler_idx ON {$prefix}business(handler_id, status, id DESC)";
 
         $sqls['message'] = "CREATE TABLE IF NOT EXISTS {$prefix}message (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -895,7 +911,15 @@ $sqls['model_fields_ukey'] = "CREATE UNIQUE INDEX IF NOT EXISTS {$prefix}model_f
             INDEX (`status`),
             INDEX (`create_time`),
             INDEX (`publish_time`),
-            INDEX (`member_id`)
+            INDEX (`member_id`),
+            KEY `articles_category_idx` (`category_id`, `status`, `create_time`),
+            KEY `articles_status_idx` (`status`, `create_time`),
+            KEY `articles_c1_idx` (`status`, `member_only`, `is_top`, `create_time`, `id`),
+            KEY `articles_c2_idx` (`is_top`, `sort_order`, `id`),
+            KEY `articles_d1_idx` (`status`, `member_only`, `is_top`, `id`),
+            KEY `articles_d4_idx` (`status`, `member_id`, `is_top`, `sort_order`, `id`),
+            KEY `articles_c3_idx` (`category_id`, `is_top`, `sort_order`, `id`),
+            KEY `articles_c4_idx` (`status`, `category_id`, `is_top`, `create_time`, `id`)
         ) ENGINE={$engine} DEFAULT CHARSET={$charset}";
 
         $sqls['members'] = "CREATE TABLE IF NOT EXISTS `{$prefix}members` (
@@ -1332,7 +1356,11 @@ KEY `model_fields_sort_idx` (`model_id`, `sort_order`)
             `update_time` INT NOT NULL DEFAULT 0,
             KEY `business_member_idx` (`member_id`, `status`, `create_time`),
             KEY `business_type_idx` (`biz_type`, `status`),
-            KEY `business_target_idx` (`model`, `target_id`)
+            KEY `business_target_idx` (`model`, `target_id`),
+            KEY `business_status_idx` (`status`, `id`),
+            KEY `business_member_id_idx` (`member_id`, `id`),
+            KEY `business_type_status_idx` (`biz_type`, `status`, `id`),
+            KEY `business_handler_idx` (`handler_id`, `status`, `id`)
         ) ENGINE={$engine} DEFAULT CHARSET={$charset}";
 
         $sqls['message'] = "CREATE TABLE IF NOT EXISTS `{$prefix}message` (
@@ -1535,10 +1563,7 @@ define(\'SITE_URL\', \'\');
 define(\'CORE_PATH\', APP_PATH . \'/Core\');
 
 // 当前版本号（语义化版本：主版本.次版本.修订号）
-define(\'QBCMS_VERSION\', \'1.10.0\');
-
-// 升级统计开关（官方后台专用：启用后 check/install 自动采集日志到 update_log/install_stats 表）
-define(\'UPDATE_STATS_ENABLED\', true);
+define(\'QBCMS_VERSION\', \'1.11.0\');
 
 // ===== URL 伪静态配置 =====
 // 开启后，url() 等函数生成伪静态格式（需在 IIS/Apache/Nginx 配置对应 Rewrite 规则）
@@ -1718,11 +1743,14 @@ if (!$hasExistingData) {
         'update_check_interval' => '86400', // 自动检查更新间隔（秒），默认 24 小时
         'update_server_url' => '', // 更新服务器地址，留空使用官方地址
         'sqlite_wal' => '1', // SQLite 并发模式（WAL）：默认开启，减少并发写入 database is locked
-        // 上传文件类型：默认开启 image + doc + video（安全与常见需求）
+        // 上传文件类型：默认开启 image + doc + video + 常用音频/压缩包（安全与常见需求）
+        // v1.11.0：补上 mp3 / zip / rar——此前默认未勾选，新装用户上传音频与压缩包会被拒，误以为系统故障
         'upload_allowed_types' => json_encode(array(
             'image'   => array('jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp'),
             'doc'     => array('doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'pdf', 'txt'),
             'video'   => array('mp4', 'webm'),
+            'audio'   => array('mp3'),
+            'archive' => array('zip', 'rar'),
         ), JSON_UNESCAPED_UNICODE),
     ];
     $stmt = $pdo->prepare("INSERT INTO {$dbPrefix}settings (name, value) VALUES (?, ?)");

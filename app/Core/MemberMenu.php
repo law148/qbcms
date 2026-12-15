@@ -52,7 +52,7 @@ class MemberMenu
             ],
             'contributions' => [
                 // 投稿入口保持独立：投稿有独立的数据口径（业务记录 + 已落库文章合并），不再并入「我的业务」分类。
-                'key' => 'contributions', 'label' => '我的投稿', 'url' => 'path:/contribution/list',
+                'key' => 'contributions', 'label' => '我的文章投稿', 'url' => 'path:/contribution/list',
                 'permission' => 'contribution', 'order' => 20, 'enabled' => true,
             ],
             'create' => [

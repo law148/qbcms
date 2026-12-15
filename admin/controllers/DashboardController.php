@@ -12,6 +12,16 @@ class DashboardController extends Controller
     public function __construct() {
         parent::__construct();
         $this->checkAdminLogin();
+        // v1.11.0：索引自愈——存量站点升级后即使不进「内容模型」页，控制台首访也会补齐文章/业务索引
+        try {
+            (new \qbcms\Core\Db\ModelStore($this->db))->ensureCoreIndexes();
+            // v1.11.0：上传类型默认值迁移（旧默认 → 新默认，含 mp3 / zip / rar）
+            \qbcms\Core\Db\SettingsMigration::ensureUploadTypes();
+            // v1.11.0：日志留存落地——按 log_retention_days 每日最多清理一次（无计划任务也执行）
+            \qbcms\Core\Log::runDailyCleanup();
+        } catch (\Throwable $e) {
+            // 忽略：索引补齐 / 设置迁移失败不影响控制台
+        }
     }
 
     /**

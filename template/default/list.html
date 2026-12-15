@@ -107,7 +107,11 @@
     var autoplay = !!(cfgEl && cfgEl.dataset.autoplay === 'true');
     if (cfgEl) cfgEl.remove();
     var swiperEl = wrap.querySelector('.swiper');
-    if (!swiperEl) return;
+    if (!swiperEl || !swiperEl.querySelector('.swiper-slide')) {
+        // v1.11.1：轮播停用或无子项时隐藏整块，避免侧栏留下空白
+        wrap.style.display = 'none';
+        return;
+    }
     new Swiper(swiperEl, {
         loop: true,
         autoplay: autoplay ? { delay: 3000, disableOnInteraction: false } : false,

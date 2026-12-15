@@ -116,7 +116,13 @@ class ContributionController extends Controller
 
 // 可投稿栏目：栏目开关 + 模型开关共同决定，再按会员授权过滤
         $tree = $this->postableCategoryTree($catModel);
-        $categoryOptions = $this->renderCategoryOptions($tree, $allowedIds);
+        // 已选栏目（切换栏目走 GET、提交失败回显走 POST）：下拉要回选，避免刷新后看起来"跳回选栏目"
+        $selCatId = (int)input('category_id', 0, 'post');
+        if ($selCatId <= 0) {
+            $selCatId = (int)input('category_id', 0, 'get');
+        }
+        $categoryOptions = $this->renderCategoryOptions($tree, $allowedIds, $selCatId);
+
 
         $error = '';
         $success = '';
@@ -139,11 +145,7 @@ class ContributionController extends Controller
         $successHtml = !empty($success) ? '<div class="success-box">' . e($success) . '</div>' : '';
 
         // 非文章模型栏目：切到「按模型字段」的表单页（先选栏目，再填该模型的结构化字段）
-// 提交时栏目来自 POST（表单隐藏域），切换栏目时来自 GET
-        $selCatId = (int)input('category_id', 0, 'post');
-        if ($selCatId <= 0) {
-            $selCatId = (int)input('category_id', 0, 'get');
-        }
+        // $selCatId 已在上方解析（POST 优先，其次 GET）
         $selModel   = $selCatId > 0 ? $this->categoryModelName($catModel, $selCatId) : '';
         $isModelPost = ($selModel !== '' && $selModel !== 'article'
             && in_array($selCatId, $allowedIds)
@@ -560,7 +562,7 @@ $allowedIds = $memberModel->getCategories($memberId);
     /**
      * Validate and store new contribution
      */
-private function validateAndStore($member, $memberModel, $catModel, $allowedIds) {
+    private function validateAndStore($member, $memberModel, $catModel, $allowedIds) {
         $categoryId = (int)input('category_id', 0, 'post');
 
         // 先按目标模型分流：非文章模型的字段结构与文章完全不同，必须在校验文章字段之前处理，

@@ -517,7 +517,7 @@ class ModelSchema
     public static function ensure($ddl = null)
     {
         $ddl = $ddl ?: new DDL();
-        $result = ['created' => [], 'skipped' => [], 'added' => [], 'indexes' => []];
+        $result = ['created' => [], 'skipped' => [], 'added' => [], 'indexes' => [], 'dropped' => []];
 
         foreach (self::tables() as $def) {
             if ($ddl->createTable($def['table'], $def['columns'], $def['options'])) {
@@ -673,6 +673,24 @@ class ModelSchema
             list($table, $columns, $unique, $name) = $idx;
             if ($ddl->createIndex($table, $columns, $unique, $name)) {
                 $result['indexes'][] = $name;
+            }
+        }
+
+        // v1.11.0 去重：历史版本用不带前缀的索引名（models_ukey_name / model_fields_ukey），
+        // 统一命名后带前缀索引与旧索引在同一张表上并存，造成写放大；
+        // 带前缀索引已存在时删除无前缀的重复项（无重复则不动，幂等）。
+        $prefix = defined('DB_PREFIX') ? DB_PREFIX : '';
+        if ($prefix !== '') {
+            foreach (self::indexes() as $idx) {
+                list($table, , , $name) = $idx;
+                if (strpos($name, $prefix) === 0) {
+                    continue;
+                }
+                if ($ddl->indexExists($table, $prefix . $name) && $ddl->indexExists($table, $name)) {
+                    if ($ddl->dropIndex($table, $name)) {
+                        $result['dropped'][] = $name;
+                    }
+                }
             }
         }
 

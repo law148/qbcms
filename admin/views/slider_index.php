@@ -102,7 +102,13 @@ if (!function_exists('slider_status_text')) {
                         </td>
                         <td><?php echo slider_type_text($row['type']); ?></td>
                         <td><?php echo (int)$row['width'] ?: '自适应'; ?> x <?php echo (int)$row['height']; ?></td>
-                        <td><?php echo (int)$row['num']; ?> 张</td>
+                        <td>
+                            <?php if (($row['type'] ?? 'custom') === 'article'): ?>
+                            <span title="按配置自动取文章">自动 <?php echo (int)$row['num']; ?> 张</span>
+                            <?php else: ?>
+                            <?php echo (int)($row['items_count'] ?? 0); ?> 张
+                            <?php endif; ?>
+                        </td>
                         <td><?php echo slider_status_text((int)$row['status']); ?></td>
                         <td style="white-space: nowrap;">
                             <a href="javascript:;" onclick="previewSlider(<?php echo (int)$row['id']; ?>)" class="btn btn-sm">预览</a>

@@ -86,9 +86,16 @@ class CustomTagModel extends Model
     /**
      * 获取列表（分页 + 关键词搜索）
      */
-    public function getList($page = 1, $pageSize = 20, $keyword = '') {
+    public function getList($page = 1, $pageSize = 20, $keyword = '', $type = 'tag') {
         $where = '1=1';
         $params = [];
+
+        // v1.11.0：Tab 化——content = 片段型（data_source=html），tag = 其余数据源
+        if ($type === 'content') {
+            $where .= " AND data_source = 'html'";
+        } elseif ($type === 'tag') {
+            $where .= " AND (data_source IS NULL OR data_source <> 'html')";
+        }
 
         if (!empty($keyword)) {
             $where .= " AND (tag_name LIKE ? OR tag_desc LIKE ?)";
@@ -117,6 +124,16 @@ class CustomTagModel extends Model
             'page'       => $page,
             'pageSize'   => $pageSize,
         ];
+    }
+
+    /**
+     * 两类条目计数（Tab 徽标用）
+     * @return array ['tag' => int, 'content' => int]
+     */
+    public function countByType() {
+        $total = (int)$this->db->fetchColumn("SELECT COUNT(*) FROM {$this->getTable()}");
+        $content = (int)$this->db->fetchColumn("SELECT COUNT(*) FROM {$this->getTable()} WHERE data_source = 'html'");
+        return ['tag' => max(0, $total - $content), 'content' => $content];
     }
 
     /**
@@ -307,6 +324,151 @@ class CustomTagModel extends Model
             $attrs['num'] = (string)(int)$tag['limit_num'];
         }
         return $attrs;
+    }
+
+    /**
+     * 导出一条标签为可迁移结构（v1.11.0）
+     *
+     * 片段（html）只带内容；数据源型额外带条件、排序与数量，回灌时可直接重建，
+     * 不需要调用方理解 conditions_json / order_by 的内部编码。
+     *
+     * @param array $tag 数据库行
+     * @return array
+     */
+    public function exportTagRow($tag) {
+        $source = (string)($tag['data_source'] ?? 'article');
+        $row = [
+            'tag_name'    => (string)($tag['tag_name'] ?? ''),
+            'tag_desc'    => (string)($tag['tag_desc'] ?? ''),
+            'data_source' => $source,
+            'tpl_content' => (string)($tag['tpl_content'] ?? ''),
+            'cache_time'  => max(0, (int)($tag['cache_time'] ?? 0)),
+            'status'      => (int)($tag['status'] ?? 1) === 1 ? 1 : 0,
+        ];
+        if ($source !== 'html') {
+            $conds = [];
+            $items = json_decode((string)($tag['conditions_json'] ?? ''), true);
+            if (is_array($items)) {
+                foreach ($items as $item) {
+                    if (is_array($item) && !empty($item['field']) && (string)($item['value'] ?? '') !== '') {
+                        $conds[(string)$item['field']] = (string)$item['value'];
+                    }
+                }
+            }
+            $by = '';
+            $dir = 'desc';
+            if (!empty($tag['order_by']) && strpos((string)$tag['order_by'], ' ') !== false) {
+                list($by, $dir) = explode(' ', (string)$tag['order_by'], 2);
+            }
+            $row['conditions'] = $conds;
+            $row['order'] = ['by' => (string)$by, 'dir' => ($dir === 'asc' ? 'asc' : 'desc')];
+            $row['limit'] = max(1, (int)($tag['limit_num'] ?? 10));
+        }
+        return $row;
+    }
+
+    /**
+     * 导出全部标签（按 ID 升序）
+     *
+     * @return array 可直接写入导出文件的 tags 数组
+     */
+    public function exportAllRows($type = '') {
+        // v1.11.0：Tab 化后「导出全部」按当前 Tab 过滤；$type 为空时导出全部
+        $where = '1=1';
+        if ($type === 'content') {
+            $where = "data_source = 'html'";
+        } elseif ($type === 'tag') {
+            $where = "(data_source IS NULL OR data_source <> 'html')";
+        }
+        $rows = $this->findAll('*', $where, [], 'id ASC');
+        $out = [];
+        foreach ($rows as $row) {
+            $out[] = $this->exportTagRow($row);
+        }
+        return $out;
+    }
+
+    /**
+     * 导入单条标签（v1.11.0）
+     *
+     * @param array  $row  导出行结构（tag_name/data_source/tpl_content/...）
+     * @param string $mode 冲突策略：skip 跳过 / overwrite 覆盖 / rename 重命名
+     * @return array ['action' => created|updated|renamed|skipped|failed, 'name' => 实际名称, 'message' => 说明]
+     */
+    public function importOne($row, $mode = 'skip') {
+        if (!is_array($row)) {
+            return ['action' => 'failed', 'name' => '', 'message' => '条目不是对象结构'];
+        }
+        $name = trim((string)($row['tag_name'] ?? ''));
+        if ($name === '' || !preg_match('/^[A-Za-z0-9_]{1,64}$/', $name)) {
+            return ['action' => 'failed', 'name' => $name, 'message' => '标识缺失或含非法字符（只允许字母/数字/下划线，1–64 位）'];
+        }
+
+        $source = (string)($row['data_source'] ?? 'article');
+        $sources = self::dataSources();
+        if ($source !== 'html' && !isset($sources[$source])) {
+            return ['action' => 'failed', 'name' => $name, 'message' => '未知数据源：' . $source];
+        }
+
+        $existing = $this->getByName($name);
+        $targetId = 0;
+        $action = 'created';
+        if ($existing) {
+            if ($mode === 'skip') {
+                return ['action' => 'skipped', 'name' => $name, 'message' => '已存在同名标签，按「跳过」处理'];
+            }
+            if ($mode === 'overwrite') {
+                $targetId = (int)$existing['id'];
+                $action = 'updated';
+            } else {
+                $base = $name;
+                $suffix = 1;
+                do {
+                    $try = $base . '_imported' . ($suffix > 1 ? $suffix : '');
+                    $suffix++;
+                } while ($this->getByName($try));
+                $name = $try;
+                $action = 'renamed';
+            }
+        }
+
+        // 条件字段白名单核对：不是该数据源支持的条件会在入库时被丢弃，事后在结果里说明，避免跨站迁移时静默失效
+        $conds = is_array($row['conditions'] ?? null) ? $row['conditions'] : [];
+        $dropped = [];
+        if ($source !== 'html' && isset($sources[$source])) {
+            foreach ($conds as $cf => $cv) {
+                if (!in_array((string)$cf, $sources[$source]['fields'], true) && trim((string)$cv) !== '') {
+                    $dropped[] = (string)$cf;
+                }
+            }
+        }
+
+        $order = is_array($row['order'] ?? null) ? $row['order'] : [];
+        $data = [
+            'tag_name'   => $name,
+            'tag_desc'   => trim((string)($row['tag_desc'] ?? '')),
+            'data_source' => $source,
+            'conditions' => is_array($row['conditions'] ?? null) ? $row['conditions'] : [],
+            'order_by'   => (string)($order['by'] ?? ''),
+            'order_dir'  => (string)($order['dir'] ?? 'desc'),
+            'limit_num'  => (int)($row['limit'] ?? 10),
+            'tpl_content' => (string)($row['tpl_content'] ?? ''),
+            'cache_time' => max(0, (int)($row['cache_time'] ?? 0)),
+            'status'     => isset($row['status']) ? ((int)$row['status'] === 1 ? 1 : 0) : 1,
+        ];
+
+        if (!$this->saveTag($data, $targetId)) {
+            return ['action' => 'failed', 'name' => $name, 'message' => '写入失败（可能同名冲突或字段不合法）'];
+        }
+        $message = $action === 'updated' ? '已覆盖同名标签' : ($action === 'renamed' ? '同名已存在，已改为新名称导入' : '已新建');
+        if ($dropped) {
+            $message .= '；已忽略该数据源不支持的条件字段：' . implode('、', $dropped);
+        }
+        return [
+            'action'  => $action,
+            'name'    => $name,
+            'message' => $message,
+        ];
     }
 
     /**

@@ -42,7 +42,7 @@ class View
      * 递增该值即可让历史缓存（cache/slider/*.json）自动失效，
      * 避免"升级后旧缓存未被清理、1 小时内仍显示旧链接"的问题。
      */
-    const SLIDER_CACHE_SCHEMA = 'v2';
+    const SLIDER_CACHE_SCHEMA = 'v3';
 
     private $templateDir;
     private $templateName;
@@ -1612,15 +1612,34 @@ if ($useCache && $cacheKey !== '') {
         $effect = in_array($slider['effect'] ?? '', ['slide', 'fade', 'cube', 'coverflow', 'flip'])
             ? ($slider['effect'] ?? 'slide') : 'slide';
         $autoplay = !empty($slider['autoplay']) ? 'true' : 'false';
+
+        // v1.11.1：把后台「宽度/高度」真正落到前台容器（此前只入库不参与渲染，设了等于没设）
+        $width  = (int)($slider['width'] ?? 0);
+        $height = (int)($slider['height'] ?? 400);
+        $containerStyle = ($width > 0 ? 'width:' . $width . 'px;' : 'width:100%;')
+            . ($height > 0 ? 'height:' . $height . 'px;' : '');
+
         $configHtml = '<div class="slider-config" style="display:none" data-effect="' . $effect
-                    . '" data-autoplay="' . $autoplay . '"></div>';
+                    . '" data-autoplay="' . $autoplay . '" data-width="' . $width
+                    . '" data-height="' . $height . '"></div>';
+
+        // 模板成对写法自带 .swiper 容器，服务端无法改写其标签：输出一段就地执行的小脚本，
+        // 向上找到最近的 .swiper 应用尺寸，并让 slide 图片撑满（执行后自移除，不影响结构）。
+        $sizeScript = '<script>(function(){var s=document.currentScript;if(!s)return;var c=s;'
+            . 'while(c&&!(c.classList&&c.classList.contains("swiper"))){c=c.parentNode;}'
+            . 'if(!c||!c.style)return;c.style.width=' . ($width > 0 ? ($width . '+"px"') : '"100%"') . ';'
+            . ($height > 0 ? 'c.style.height=' . $height . '+"px";' : '')
+            . 'var im=c.querySelectorAll(".swiper-slide img");'
+            . 'for(var i=0;i<im.length;i++){im[i].style.width="100%";im[i].style.height="100%";im[i].style.objectFit="cover";}'
+            . 's.parentNode.removeChild(s);})();</script>';
 
         // 自闭合标签（无标签体）：自动生成完整 Swiper 容器
         if (trim($content) === '') {
             $itemsHtml = '';
             foreach ($slider['items'] as $item) {
                 $img = !empty($item['image'])
-                    ? '<img src="' . e($item['image']) . '" alt="' . e($item['title'] ?? '') . '">'
+                    ? '<img src="' . e($item['image']) . '" alt="' . e($item['title'] ?? '')
+                      . '" style="width:100%;height:100%;object-fit:cover;display:block;">'
                     : '';
                 $title = !empty($item['title'])
                     ? '<div class="slide-title">' . e($item['title']) . '</div>'
@@ -1631,7 +1650,7 @@ if ($useCache && $cacheKey !== '') {
                     ? '<div class="swiper-slide"><a href="' . $url . '" target="_blank">' . $inner . '</a></div>'
                     : '<div class="swiper-slide">' . $inner . '</div>';
             }
-            return '<div class="swiper">'
+            return '<div class="swiper" style="' . $containerStyle . '">'
                 . $configHtml
                 . '<div class="swiper-wrapper">' . $itemsHtml . '</div>'
                 . '<div class="swiper-pagination"></div>'
@@ -1648,7 +1667,7 @@ if ($useCache && $cacheKey !== '') {
                 : '';
             $result .= $this->replaceFields($content, $row);
         }
-        return $configHtml . $result;
+        return $configHtml . $result . $sizeScript;
     }
 
     /**
@@ -1661,7 +1680,9 @@ if ($useCache && $cacheKey !== '') {
         $slider['config'] = !empty($slider['config']) ? json_decode($slider['config'], true) : [];
 
         if ($slider['type'] === 'custom') {
-            $slider['items'] = $model->getItems($slider['id']);
+            // v1.11.1：独立轮播按「数量上限」截断（此前全量输出，上限形同虚设）
+            $num = (int)($slider['num'] ?? 0);
+            $slider['items'] = $model->getItems($slider['id'], $num > 0 ? $num : 0);
         } else {
             $slider['items'] = $model->getArticleItems($slider);
         }

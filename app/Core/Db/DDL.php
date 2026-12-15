@@ -247,6 +247,12 @@ class DDL
         }
         $full = $this->table($table);
         $indexName = $name ?: ('idx_' . $table . '_' . implode('_', $cols));
+        // v1.11.0：索引名统一带表前缀。安装脚本建的是带前缀名（qbcms_models_ukey_name），
+        // 而调用方传的是不带前缀名，按名判断存在性会漏判、在不带前缀的已有索引旁再建一套。
+        $prefix = defined('DB_PREFIX') ? DB_PREFIX : '';
+        if ($prefix !== '' && strpos($indexName, $prefix) !== 0) {
+            $indexName = $prefix . $indexName;
+        }
         $this->assertIndexName($indexName);
 
         if ($this->indexExists($table, $indexName)) {
@@ -255,6 +261,61 @@ class DDL
         $sql = 'CREATE ' . ($unique ? 'UNIQUE ' : '') . 'INDEX '
             . $this->quoteIdent($indexName) . ' ON ' . $this->quoteIdent($full)
             . ' (' . implode(', ', array_map([$this, 'quoteIdent'], $cols)) . ')';
+        $this->db()->exec($sql);
+        return true;
+    }
+
+    /**
+     * 建索引（支持列排序方向；索引名同名则跳过）
+     *
+     * 用于与真实查询 ORDER BY 对齐的复合索引：SQLite 支持真正的降序索引，
+     * MySQL 5.7 会忽略 DESC（8.0 才生效），故 MySQL 分支去掉方向，仅保证语法兼容；
+     * 单列 id / 多列等值前缀的可用性不受影响。
+     *
+     * @param string       $table
+     * @param array|string $defs   列定义，如 ['status', 'is_top DESC', 'id DESC']
+     * @param bool         $unique
+     * @param string|null  $name
+     * @return bool 是否新建
+     */
+    public function createIndexOrdered($table, $defs, $unique = false, $name = null)
+    {
+        $this->assertTableName($table);
+        $defs = is_array($defs) ? $defs : [$defs];
+        if (!$defs) {
+            throw new \InvalidArgumentException('索引列不能为空');
+        }
+        $cols = [];
+        foreach ($defs as $def) {
+            $def = trim((string)$def);
+            if (!preg_match('/^([A-Za-z_][A-Za-z0-9_]*)(?:\s+(ASC|DESC))?$/i', $def, $m)) {
+                throw new \InvalidArgumentException('索引列定义不合法：' . $def);
+            }
+            $this->assertColumnName($m[1]);
+            $cols[] = [$m[1], isset($m[2]) ? strtoupper($m[2]) : ''];
+        }
+        $full = $this->table($table);
+        $indexName = $name ?: ('idx_' . $table . '_' . implode('_', array_map(function ($c) {
+            return $c[0];
+        }, $cols)));
+        // v1.11.0：同 createIndex，索引名统一带表前缀，避免按名判存失效后重复创建
+        $prefix = defined('DB_PREFIX') ? DB_PREFIX : '';
+        if ($prefix !== '' && strpos($indexName, $prefix) !== 0) {
+            $indexName = $prefix . $indexName;
+        }
+        $this->assertIndexName($indexName);
+
+        if ($this->indexExists($table, $indexName)) {
+            return false;
+        }
+        $parts = [];
+        foreach ($cols as $c) {
+            $parts[] = $this->quoteIdent($c[0])
+                . ($c[1] !== '' && $this->dbType !== 'mysql' ? ' ' . $c[1] : '');
+        }
+        $sql = 'CREATE ' . ($unique ? 'UNIQUE ' : '') . 'INDEX '
+            . $this->quoteIdent($indexName) . ' ON ' . $this->quoteIdent($full)
+            . ' (' . implode(', ', $parts) . ')';
         $this->db()->exec($sql);
         return true;
     }

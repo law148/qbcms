@@ -57,18 +57,61 @@ class SliderController extends Controller
         $sliderModel = $this->model('Slider');
         $catModel = $this->model('Category');
 
-        $slider = $id > 0 ? $sliderModel->findById($id) : [];
-        $categories = $catModel->getChildren(0, false);
+$slider = $id > 0 ? $sliderModel->findById($id) : [];
 
-        // 如果是文章轮播，加载栏目树
+        // 「选择栏目」只列能供轮播取图文的栏目，避免把单页、友情链接、专题聚合等
+        // 入口/聚合型栏目混进来（它们本身不承载图文，勾了也取不到内容）。
+        // 判定：文章模型（内容在 articles 表）+ 未设置转向 + 未绑定单页 + 前台可见。
+        // 说明：自定义模型的栏目内容存独立动态表，暂不被 SliderModel::getArticleItems 支持，
+        // 因此同样不列；将来支持后把对应 model 名加入即可。
+        $isUsableCategory = function ($cat) {
+            if (strtolower(trim((string)($cat['model'] ?? ''))) !== 'article') {
+                return false;
+            }
+            if ((int)($cat['page_id'] ?? 0) > 0) {
+                return false;
+            }
+            if ((string)($cat['link_type'] ?? 'default') !== 'default') {
+                return false;
+            }
+            if (isset($cat['is_visible']) && (int)$cat['is_visible'] !== 1) {
+                return false;
+            }
+            return true;
+        };
+
         $catTree = [];
-        foreach ($categories as $cat) {
+        $listedIds = [];
+        foreach ($catModel->getChildren(0, true) as $cat) {
+            if (!$isUsableCategory($cat)) {
+                continue;
+            }
             $catTree[] = $cat;
-            $children = $catModel->getChildren($cat['id'], false);
-            foreach ($children as $child) {
+            $listedIds[(int)$cat['id']] = true;
+            foreach ($catModel->getChildren($cat['id'], true) as $child) {
+                if (!$isUsableCategory($child)) {
+                    continue;
+                }
                 $child['name'] = '　└ ' . $child['name'];
                 $catTree[] = $child;
+                $listedIds[(int)$child['id']] = true;
             }
+        }
+
+        // 已保存的勾选里若含本次未列出的栏目（历史上选过、或栏目类型后来改过），
+        // 补到列表末尾并标注，避免用户只改其它字段就保存时把这些勾选悄悄清掉。
+        $selectedCids = array_map('intval', (array)($slider['config']['cids'] ?? []));
+        foreach ($selectedCids as $cid) {
+            if ($cid <= 0 || isset($listedIds[$cid])) {
+                continue;
+            }
+            $extra = $catModel->findById($cid);
+            if (!$extra) {
+                continue;
+            }
+            $extra['name'] = $extra['name'] . '（该栏目类型暂无图文可取）';
+            $catTree[] = $extra;
+            $listedIds[$cid] = true;
         }
 
         // 当前子项（独立轮播）
@@ -114,14 +157,17 @@ class SliderController extends Controller
         }
 
         $sliderModel = $this->model('Slider');
-        $sliderModel->saveSlider($data, $id);
+        // v1.11.1 修复：新建时 saveSlider() 返回新插入的自增 id，此前直接丢弃返回值，
+        // 使下方 `if ($id > 0)` 恒为假，新建独立轮播上传的图片全部不入库。
+        $savedId = (int)$sliderModel->saveSlider($data, $id);
+        if ($id > 0) {
+            $savedId = $id;
+        }
 
-        // 保存独立轮播子项
-        if ($data['type'] === 'custom') {
+        // 保存独立轮播子项（新建用返回的自增 id，编辑用原 id）
+        if ($data['type'] === 'custom' && $savedId > 0) {
             $items = input('items', [], 'post');
-            if ($id > 0) {
-                $sliderModel->saveItems($id, $items);
-            }
+            $sliderModel->saveItems($savedId, $items);
         }
 
         // 清除缓存（同时清除 name 和 id 两种缓存键）
@@ -180,10 +226,15 @@ class SliderController extends Controller
      * 清除轮播缓存（同时清除 name 和 id 两种缓存键）
      */
     private function clearSliderCache($name, $id = 0) {
+        // v1.11.1 修复：缓存写入用的是 md5(SLIDER_CACHE_SCHEMA.'|'.name) 与 id_{id}_{schema}，
+        // 此前按 md5(name)/id_{id} 删除，永远删不到真实缓存文件，保存后 1 小时内前台看不到改动。
+        $schema = \qbcms\Core\View::SLIDER_CACHE_SCHEMA;
         $files = [
+            CACHE_PATH . '/slider/' . md5($schema . '|' . $name) . '.json',
             CACHE_PATH . '/slider/' . md5($name) . '.json',
         ];
         if ($id > 0) {
+            $files[] = CACHE_PATH . '/slider/id_' . $id . '_' . $schema . '.json';
             $files[] = CACHE_PATH . '/slider/id_' . $id . '.json';
         }
         foreach ($files as $f) {

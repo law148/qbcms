@@ -94,6 +94,45 @@ class ModelStore
     }
 
     /**
+     * 幂等补齐核心内容 / 业务表的索引（安装、后台控制台、内容模型页共用）
+     *
+     * v1.11.0：文章 6 条 + 业务 4 条复合索引与真实查询 ORDER BY 对齐。
+     * 纯安装由 install 直接建索引；存量站点由后台控制台首访与内容模型页自愈补建，
+     * 因此不能只依赖本方法的调用方（曾出现纯净安装后 articles 零索引）。
+     *
+     * @return bool 是否无异常完成
+     */
+    public function ensureCoreIndexes()
+    {
+        try {
+            $ddl = $this->ddl();
+            $prefix = defined('DB_PREFIX') ? DB_PREFIX : '';
+            $ddl->createIndex('articles', ['category_id', 'status', 'create_time'], false, $prefix . 'articles_category_idx');
+            $ddl->createIndex('articles', ['status', 'create_time'], false, $prefix . 'articles_status_idx');
+            $ddl->createIndex('categories', ['parent_id', 'sort_order'], false, $prefix . 'categories_parent_idx');
+            $ddl->createIndex('categories', ['alias'], false, $prefix . 'categories_alias_idx');
+            $ddl->createIndex('categories', ['status'], false, $prefix . 'categories_status_idx');
+
+            // v1.11.0：与真实查询 ORDER BY 对齐的复合索引（万条级实测：
+            // QBCMS_万条级索引方案收益_测试站_20261213.md；幂等，失败不阻断启动）
+            $ddl->createIndexOrdered('articles', ['status', 'member_only', 'is_top DESC', 'create_time DESC', 'id DESC'], false, $prefix . 'articles_c1_idx');
+            $ddl->createIndexOrdered('articles', ['is_top DESC', 'sort_order', 'id DESC'], false, $prefix . 'articles_c2_idx');
+            $ddl->createIndexOrdered('articles', ['status', 'member_only', 'is_top DESC', 'id DESC'], false, $prefix . 'articles_d1_idx');
+            $ddl->createIndexOrdered('articles', ['status', 'member_id', 'is_top DESC', 'sort_order', 'id DESC'], false, $prefix . 'articles_d4_idx');
+            $ddl->createIndexOrdered('articles', ['category_id', 'is_top DESC', 'sort_order', 'id DESC'], false, $prefix . 'articles_c3_idx');
+            $ddl->createIndexOrdered('articles', ['status', 'category_id', 'is_top DESC', 'create_time DESC', 'id DESC'], false, $prefix . 'articles_c4_idx');
+            $ddl->createIndexOrdered('business', ['status', 'id DESC'], false, $prefix . 'business_status_idx');
+            $ddl->createIndexOrdered('business', ['member_id', 'id DESC'], false, $prefix . 'business_member_id_idx');
+            $ddl->createIndexOrdered('business', ['biz_type', 'status', 'id DESC'], false, $prefix . 'business_type_status_idx');
+            $ddl->createIndexOrdered('business', ['handler_id', 'status', 'id DESC'], false, $prefix . 'business_handler_idx');
+            return true;
+        } catch (\Throwable $e) {
+            error_log('[QBCMS ModelStore] core indexes failed: ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    /**
      * 幂等补齐 models / model_fields 两表与 categories.model 列（每实例一次），
      * 并幂等播种系统内置模型的元数据行（见 seedBuiltinModels）。
      * @return bool
@@ -121,17 +160,9 @@ class ModelStore
             error_log('[QBCMS ModelStore] BusinessSchema::ensure failed: ' . $e->getMessage());
         }
         // 核心内容表二级索引：articles / categories 的高频查询路径（幂等，失败不阻断启动）
-        try {
-            $ddl = $this->ddl();
-            $prefix = defined('DB_PREFIX') ? DB_PREFIX : '';
-            $ddl->createIndex('articles', ['category_id', 'status', 'create_time'], false, $prefix . 'articles_category_idx');
-            $ddl->createIndex('articles', ['status', 'create_time'], false, $prefix . 'articles_status_idx');
-            $ddl->createIndex('categories', ['parent_id', 'sort_order'], false, $prefix . 'categories_parent_idx');
-            $ddl->createIndex('categories', ['alias'], false, $prefix . 'categories_alias_idx');
-            $ddl->createIndex('categories', ['status'], false, $prefix . 'categories_status_idx');
-        } catch (\Throwable $e) {
-            error_log('[QBCMS ModelStore] core indexes failed: ' . $e->getMessage());
-        }
+        $this->ensureCoreIndexes();
+        // v1.11.0：上传类型默认值迁移（仅当站点仍是旧版默认时，幂等且不覆盖自定义）
+        SettingsMigration::ensureUploadTypes();
         // B0–B2 运行期幂等自愈：默认表单定义、会员业务权限键、旧插件登记清理
         // （升级现场由旧代码执行，故数据补齐放在启动链上由新代码自愈）
         try {

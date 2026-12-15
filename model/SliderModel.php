@@ -41,6 +41,25 @@ class SliderModel extends Model
         foreach ($list as &$row) {
             $row['config'] = !empty($row['config']) ? json_decode($row['config'], true) : [];
         }
+        unset($row);
+
+        // v1.11.1：统计独立轮播的实际子项数（列表「数量」列按真实张数显示）
+        if (!empty($list)) {
+            $ids  = array_map('intval', array_column($list, 'id'));
+            $ph   = implode(',', array_fill(0, count($ids), '?'));
+            $rows = $this->db->fetchAll(
+                "SELECT slider_id, COUNT(*) AS cnt FROM {$this->db->table('slider_items')} WHERE slider_id IN ({$ph}) GROUP BY slider_id",
+                $ids
+            );
+            $counts = [];
+            foreach ($rows as $r) {
+                $counts[(int)$r['slider_id']] = (int)$r['cnt'];
+            }
+            foreach ($list as &$row) {
+                $row['items_count'] = isset($counts[(int)$row['id']]) ? $counts[(int)$row['id']] : 0;
+            }
+            unset($row);
+        }
 
         $totalPages = $pageSize > 0 ? ceil($total / $pageSize) : 1;
 
@@ -78,11 +97,12 @@ class SliderModel extends Model
         $save = [
             'name'       => trim($data['name'] ?? ''),
             'type'       => in_array($data['type'] ?? '', ['custom', 'article']) ? ($data['type'] ?? 'custom') : 'custom',
-            'width'      => (int)($data['width'] ?? 0),
-            'height'     => (int)($data['height'] ?? 400),
-            'num'        => (int)($data['num'] ?? 5),
+            'width'      => max(0, (int)($data['width'] ?? 0)),
+            'height'     => min(2000, max(50, (int)($data['height'] ?? 400))),
+            'num'        => min(20, max(1, (int)($data['num'] ?? 5))),
             'status'     => isset($data['status']) ? (int)$data['status'] : 1,
-            'effect'     => trim($data['effect'] ?? 'slide'),
+            // v1.11.1：切换效果只接受后台提供的三种，非法值回退滑动（此前原样入库）
+            'effect'     => in_array($data['effect'] ?? '', ['slide', 'fade', 'cube'], true) ? ($data['effect'] ?? 'slide') : 'slide',
             'autoplay'   => isset($data['autoplay']) ? (int)$data['autoplay'] : 1,
             'update_time'=> time(),
         ];
@@ -126,7 +146,9 @@ class SliderModel extends Model
         $slider['config'] = !empty($slider['config']) ? json_decode($slider['config'], true) : [];
 
         if ($slider['type'] === 'custom') {
-            $slider['items'] = $this->getItems($slider['id']);
+            // v1.11.1：独立轮播按「数量上限」截断
+            $num = (int)($slider['num'] ?? 0);
+            $slider['items'] = $this->getItems($slider['id'], $num > 0 ? $num : 0);
         } else {
             $slider['items'] = $this->getArticleItems($slider);
         }

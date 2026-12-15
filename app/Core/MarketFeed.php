@@ -159,6 +159,7 @@ class MarketFeed
                 'size'           => $latest['size'],
                 'requires'       => $latest['requires'],
                 'download_url'   => $latest['download_url'],
+                'versions'       => $this->versionList(isset($p['versions']) ? $p['versions'] : []),
             ];
         }
         return $this->sortItems($list);
@@ -204,9 +205,44 @@ class MarketFeed
                 'size'           => $latest['size'],
                 'requires'       => $latest['requires'],
                 'download_url'   => $latest['download_url'],
+                'versions'       => $this->versionList(isset($t['versions']) ? $t['versions'] : []),
             ];
         }
         return $this->sortItems($list);
+    }
+
+    /**
+     * 详情页版本列表：只暴露公开展示字段
+     */
+    private function versionList($versions)
+    {
+        $map = [];
+        if (!is_array($versions)) {
+            return [];
+        }
+        foreach ($versions as $v) {
+            if (!is_array($v) || empty($v['version'])) {
+                continue;
+            }
+            $ver = trim((string)$v['version']);
+            if (!preg_match('/^[0-9]+(?:\.[0-9]+)*$/', $ver)) {
+                continue;
+            }
+            $map[$ver] = [
+                'version'      => $ver,
+                'release_date' => $this->text(isset($v['release_date']) ? $v['release_date'] : ''),
+                'changelog'    => $this->text(isset($v['changelog']) ? $v['changelog'] : ''),
+                'size'         => isset($v['size']) ? (int)$v['size'] : 0,
+                'requires'     => $this->text(
+                    (isset($v['requires']['qbcms']) && $v['requires']['qbcms'] !== '')
+                        ? $v['requires']['qbcms'] : ''
+                ),
+                'has_sign'     => !empty($v['has_sign']),
+                'download_url' => $this->safeUrl(isset($v['download_url']) ? $v['download_url'] : ''),
+            ];
+        }
+        uksort($map, 'version_compare');
+        return array_values($map);
     }
 
     /**

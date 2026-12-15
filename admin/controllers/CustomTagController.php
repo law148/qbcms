@@ -22,6 +22,11 @@ class CustomTagController extends Controller
      */
     public function index() {
         $model = new CustomTagModel();
+        // v1.11.0：Tab 化入口 —— tab=tag（自定义标签）/ content（自定义内容）
+        $tab = strtolower(trim((string)input('tab', 'tag', 'get')));
+        if (!in_array($tab, ['tag', 'content'], true)) {
+            $tab = 'tag';
+        }
         $keyword = trim(input('keyword', '', 'get'));
         $page = max(1, (int)input('page', 1, 'get'));
         $pageSize = (int)input('pageSize', get_admin_pagesize('custom_tag'), 'get');
@@ -29,11 +34,12 @@ class CustomTagController extends Controller
             $pageSize = get_admin_pagesize('custom_tag');
         }
 
-        $result = $model->getList($page, $pageSize, $keyword);
+        $result = $model->getList($page, $pageSize, $keyword, $tab);
 
         // 状态切换（POST 操作，防 CSRF）
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-            $toggle = (int)input('toggle', 0, 'post');
+            // v1.11.0：toggle 以 POST 为主，兼容 URL 传参（历史页面把 toggle 放在 action 查询串里）
+        $toggle = (int)input('toggle', (int)input('toggle', 0, 'get'), 'post');
             if ($toggle > 0) {
                 $tag = $model->findById($toggle);
                 if ($tag) {
@@ -42,7 +48,7 @@ class CustomTagController extends Controller
                     // 状态变更后清除缓存，避免前台误用旧状态（缓存与状态联动）
                     $model->clearTagCache($tag['tag_name']);
                     redirect(admin_url('CustomTag', 'index', [
-                        'page' => $page, 'pageSize' => $pageSize, 'keyword' => $keyword,
+                        'tab' => $tab, 'page' => $page, 'pageSize' => $pageSize, 'keyword' => $keyword,
                     ]));
                 }
             }
@@ -55,6 +61,9 @@ class CustomTagController extends Controller
             'page'       => $result['page'],
             'pageSize'   => $result['pageSize'],
             'keyword'    => $keyword,
+            'tab'        => $tab,
+            'counts'     => $model->countByType(),
+            'batchDeleted' => (int)input('batch_deleted', 0, 'get'),
             'admin'      => $this->getAdmin(),
         ]);
     }
@@ -239,7 +248,8 @@ $tag = $model->findById($id);
                 }
             }
 
-            redirect(admin_url('CustomTag', 'index', ['saved' => 1]));
+            $savedTab = (($data['data_source'] ?? '') === 'html') ? 'content' : 'tag';
+            redirect(admin_url('CustomTag', 'index', ['saved' => 1, 'tab' => $savedTab]));
         }
 
         // 失败：重名或数据非法，回显错误
@@ -320,14 +330,262 @@ $errorMsg = ($exists && (int)$exists['id'] !== $id) ? '内容标识已存在，�
             redirect(admin_url('CustomTag'));
         }
         $id = (int)input('id', 0, 'post');
+        $delTab = 'tag';
         if ($id > 0) {
             $model = new CustomTagModel();
             $tag = $model->findById($id);
             if ($tag) {
+                $delTab = (($tag['data_source'] ?? '') === 'html') ? 'content' : 'tag';
                 $model->deleteById($id);
                 $model->clearTagCache($tag['tag_name']);
             }
         }
-        redirect(admin_url('CustomTag', 'index', ['deleted' => 1]));
+        redirect(admin_url('CustomTag', 'index', ['deleted' => 1, 'tab' => $delTab]));
+    }
+
+    /**
+     * 批量删除标签（v1.11.0）
+     *
+     * POST + CSRF；ids 支持逗号串或数组；逐条删除并清对应片段缓存、页面缓存，
+     * 静态化开启时清静态产物，返回删除条数。
+     */
+    public function batchDelete() {
+        if (PHP_SAPI !== 'cli' && $_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect(admin_url('CustomTag'));
+        }
+        if (!$this->hasPermission('custom_tag')) {
+            $this->adminDisplay('no_permission', ['admin' => $this->getAdmin()]);
+            return;
+        }
+
+        $raw = input('ids', '', 'post');
+        $ids = is_array($raw) ? $raw : explode(',', (string)$raw);
+        $ids = array_values(array_unique(array_filter(array_map('intval', $ids), function ($v) {
+            return $v > 0;
+        })));
+        $bkTab = strtolower(trim((string)input('tab', 'tag', 'post')));
+        if (!in_array($bkTab, ['tag', 'content'], true)) {
+            $bkTab = 'tag';
+        }
+        if (!$ids) {
+            redirect(admin_url('CustomTag', 'index', ['batch_deleted' => 0, 'tab' => $bkTab]));
+            return;
+        }
+
+        $model = new CustomTagModel();
+        $deleted = 0;
+        foreach ($ids as $one) {
+            $tag = $model->findById($one);
+            if (!$tag) {
+                continue;
+            }
+            $model->deleteById($one);
+            $model->clearTagCache($tag['tag_name']);
+            $deleted++;
+        }
+
+        if ($deleted > 0) {
+            $this->clearTplCache();
+            if (function_exists('html_static_enabled') && html_static_enabled()) {
+                try {
+                    (new \qbcms\Core\StaticHtml())->clearAll();
+                } catch (\Throwable $e) {
+                    // 静态产物清理失败不影响删除结果
+                }
+            }
+        }
+
+        redirect(admin_url('CustomTag', 'index', ['batch_deleted' => $deleted, 'tab' => $bkTab]));
+    }
+
+    /**
+     * 导出标签为 JSON（v1.11.0）
+     *
+     * id 指定时导出单条，否则导出全部；导出结构可直接导入到另一台站点：
+     * {"schema":"qbcms.custom_tags","schema_version":1,"tags":[...]}
+     */
+    public function export() {
+        if (!$this->hasPermission('custom_tag')) {
+            $this->adminDisplay('no_permission', ['admin' => $this->getAdmin()]);
+            return;
+        }
+
+        $model = new CustomTagModel();
+        $id = (int)input('id', 0, 'get');
+        // v1.11.0：批量导出——ids=1,2,3（也接受数组），与单条 / 全量共存
+        $idsRaw = input('ids', '', 'get');
+        $ids = is_array($idsRaw) ? $idsRaw : explode(',', (string)$idsRaw);
+        $ids = array_values(array_unique(array_filter(array_map('intval', $ids), function ($v) {
+            return $v > 0;
+        })));
+        $rows = [];
+        $prefix = 'qbcms-custom-tags-';
+        if ($ids) {
+            foreach ($ids as $one) {
+                $tag = $model->findById($one);
+                if ($tag) {
+                    $rows[] = $model->exportTagRow($tag);
+                }
+            }
+            if (!$rows) {
+                http_response_code(404);
+                header('Content-Type: text/plain; charset=utf-8');
+                echo '所选标签不存在';
+                return;
+            }
+            $prefix = 'qbcms-custom-tags-selected-';
+        } elseif ($id > 0) {
+            $tag = $model->findById($id);
+            if (!$tag) {
+                http_response_code(404);
+                header('Content-Type: text/plain; charset=utf-8');
+                echo '标签不存在';
+                return;
+            }
+            $rows[] = $model->exportTagRow($tag);
+            $prefix = 'qbcms-custom-tag-' . preg_replace('/[^A-Za-z0-9_\-]/', '_', (string)$tag['tag_name']) . '-';
+        } else {
+            // v1.11.0：Tab 化后「导出全部」只导出当前 Tab 的类型（tag / content）
+            $expType = strtolower(trim((string)input('type', 'tag', 'get')));
+            if (!in_array($expType, ['tag', 'content'], true)) {
+                $expType = 'tag';
+            }
+            $rows = $model->exportAllRows($expType);
+        }
+
+        $siteName = function_exists('site_config') ? (string)site_config('site_name', '') : '';
+        $payload = [
+            'schema'         => 'qbcms.custom_tags',
+            'schema_version' => 1,
+            'qbcms_version'  => defined('QBCMS_VERSION') ? QBCMS_VERSION : '',
+            'site'           => $siteName,
+            'exported_at'    => date('Y-m-d H:i:s'),
+            'count'          => count($rows),
+            'tags'           => $rows,
+        ];
+        $json = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+
+        header('Content-Type: application/json; charset=utf-8');
+        header('Content-Disposition: attachment; filename="' . $prefix . date('Ymd-His') . '.json"');
+        header('Content-Length: ' . strlen($json));
+        echo $json;
+        exit;
+    }
+
+    /**
+     * 导入标签（v1.11.0）：支持上传 .json 或粘贴 JSON 文本
+     *
+     * 冲突策略：skip 跳过已存在同名标签 / overwrite 覆盖 / rename 追加 _imported 后缀新建。
+     * 逐条校验与入库，单条失败不影响其余条目；结果逐条回显。
+     */
+    public function import() {
+        if (!$this->hasPermission('custom_tag')) {
+            $this->adminDisplay('no_permission', ['admin' => $this->getAdmin()]);
+            return;
+        }
+
+        $model = new CustomTagModel();
+        $result = null;
+        $error = '';
+
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            $mode = (string)input('mode', 'skip', 'post');
+            if (!in_array($mode, ['skip', 'overwrite', 'rename'], true)) {
+                $mode = 'skip';
+            }
+
+            $raw = '';
+            $sourceLabel = '';
+            if (!empty($_FILES['file']['name'])) {
+                $f = $_FILES['file'];
+                $err = (int)($f['error'] ?? UPLOAD_ERR_NO_FILE);
+                if ($err !== UPLOAD_ERR_OK) {
+                    $error = $err === UPLOAD_ERR_INI_SIZE ? '文件超过服务器上传限制' : '文件上传失败（错误码 ' . $err . '）';
+                } elseif ((int)$f['size'] > 2 * 1024 * 1024) {
+                    $error = '文件超过 2MB，请确认是本系统的标签导出文件';
+                } else {
+                    $raw = (string)file_get_contents($f['tmp_name']);
+                    $sourceLabel = '文件 ' . (string)$f['name'];
+                }
+            } else {
+                $raw = (string)input('payload', '', 'post');
+                $sourceLabel = '粘贴内容';
+            }
+
+            if ($error === '' && trim($raw) === '') {
+                $error = '请上传导出的 .json 文件，或把导出内容粘贴到文本框';
+            }
+
+            if ($error === '') {
+                // 去 BOM 后解析
+                $raw = ltrim($raw, "\xEF\xBB\xBF");
+                $data = json_decode($raw, true);
+                if (!is_array($data)) {
+                    $error = 'JSON 解析失败：' . json_last_error_msg();
+                } elseif (isset($data['schema']) && (string)$data['schema'] !== 'qbcms.custom_tags') {
+                    $error = '这不是 QBCMS 自定义标签的导出文件（schema 不匹配）';
+                } else {
+                    if (isset($data['tags']) && is_array($data['tags'])) {
+                        $rows = $data['tags'];
+                    } elseif (isset($data[0]) && is_array($data[0])) {
+                        $rows = $data; // 兼容直接给数组的简写
+                    } else {
+                        $rows = null;
+                    }
+                    if (!is_array($rows)) {
+                        $error = '导出文件结构不正确：缺少 tags 数组';
+                    } elseif (count($rows) === 0) {
+                        $error = '导出文件里没有任何标签';
+                    } elseif (count($rows) > 200) {
+                        $error = '一次最多导入 200 条，请分批处理';
+                    } else {
+                        $counts = ['created' => 0, 'updated' => 0, 'renamed' => 0, 'skipped' => 0, 'failed' => 0];
+                        $lines = [];
+                        $changed = [];
+                        foreach ($rows as $row) {
+                            $one = $model->importOne($row, $mode);
+                            $counts[$one['action']] = ($counts[$one['action']] ?? 0) + 1;
+                            $lines[] = $one;
+                            if (in_array($one['action'], ['created', 'updated', 'renamed'], true)) {
+                                $changed[] = $one['name'];
+                            }
+                        }
+
+                        // 缓存联动：清掉受影响标签的片段缓存与页面输出缓存
+                        $staticOn = function_exists('html_static_enabled') && html_static_enabled();
+                        if ($changed) {
+                            foreach ($changed as $n) {
+                                $model->clearTagCache($n);
+                            }
+                            $this->clearTplCache();
+                            if ($staticOn) {
+                                try {
+                                    (new \qbcms\Core\StaticHtml())->clearAll();
+                                } catch (\Throwable $e) {
+                                    // 静态产物清理失败不影响导入结果
+                                }
+                            }
+                        }
+
+                        $result = [
+                            'mode'      => $mode,
+                            'source'    => $sourceLabel,
+                            'total'     => count($rows),
+                            'counts'    => $counts,
+                            'rows'      => $lines,
+                            'static_on' => $staticOn,
+                            'changed'   => count($changed),
+                        ];
+                    }
+                }
+            }
+        }
+
+        $this->adminDisplay('custom_tag_import', [
+            'result' => $result,
+            'error'  => $error,
+            'sources' => CustomTagModel::dataSources(),
+            'admin'  => $this->getAdmin(),
+        ]);
     }
 }
