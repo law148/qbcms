@@ -584,13 +584,28 @@ class ContentModelPresets
                 ],
                 'file_url' => [
                     'label' => '下载地址',
-                    'type' => 'url',
+                    'type' => 'file',
                     'length' => 255,
                     'required' => false,
                     'index' => '',
                     'default' => '',
                     'searchable' => false,
                     'options' => [],
+                ],
+                'download_links' => [
+                    'label' => '备用下载线路',
+                    'type' => 'textarea',
+                    'length' => 0,
+                    'required' => false,
+                    'index' => '',
+                    'default' => '',
+                    'searchable' => false,
+                    // textarea 不复用下拉选项：options 承载占位示例与下方说明。
+                    // 示例只放 placeholder（不提交），字段值保持空，避免示例地址被当真实线路发布。
+                    'options' => [
+                        'placeholder' => "线路一|https://example.com/file.zip\n线路二|https://pan.example.com/s/abcd",
+                        'hint' => '一行一条，格式「线路名|地址」；只写地址时自动命名为线路一、线路二…；支持 http/https 与站内路径（如 /uploads/download/…），其它协议整行丢弃。',
+                    ],
                 ],
                 'download_count' => [
                     'label' => '下载次数',

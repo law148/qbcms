@@ -933,3 +933,36 @@ function default_image_url() {
     }
     return $cached = '/static/images/no-image.png';
 }
+
+/**
+ * 站点 Logo 兜底图地址：站点未设置 site_logo 时用内置标识图，避免首页输出 <img src=""> 破图
+ *
+ * 取图顺序：当前主题 images/logo-default.png → 内置主题 default 同名图 → 内核 static/images/logo-default.png。
+ * 主题图排在内核图之前：static/ 属升级器保护路径，在线升级的站点取不到其中的新图，
+ * 而 template/ 可随升级包下发，保证升级后同样有兜底图。
+ * @return string
+ */
+function logo_fallback_url() {
+    static $cached = null;
+    if ($cached !== null) {
+        return $cached;
+    }
+    $tpl = function_exists('site_config') ? trim((string)site_config('template', '')) : '';
+    if ($tpl === '') {
+        $tpl = defined('DEFAULT_TEMPLATE') ? (string)DEFAULT_TEMPLATE : '';
+    }
+    $tpl = preg_replace('/[^A-Za-z0-9_\-]/', '', $tpl);
+    if ($tpl !== '' && defined('TEMPLATE_PATH')) {
+        $file = rtrim((string)TEMPLATE_PATH, '/\\') . '/' . $tpl . '/images/logo-default.png';
+        if (is_file($file)) {
+            return $cached = '/template/' . $tpl . '/images/logo-default.png';
+        }
+    }
+    if (defined('TEMPLATE_PATH')) {
+        $builtin = rtrim((string)TEMPLATE_PATH, '/\\') . '/default/images/logo-default.png';
+        if ($tpl !== 'default' && is_file($builtin)) {
+            return $cached = '/template/default/images/logo-default.png';
+        }
+    }
+    return $cached = '/static/images/logo-default.png';
+}

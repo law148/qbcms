@@ -227,6 +227,23 @@ class ContentModelController extends Controller
         ];
         $duplicateFields = [];
         $fields = $this->collectFieldsFromPost($duplicateFields);
+
+        // 预设套用：textarea 类字段的 placeholder/hint 由字段 options 承载，而字段表里该类型的
+        // options 输入框是禁用的、不随表单提交，保存后会被清成空数组（新装站点因此丢失示例与说明）。
+        // 这里按预设定义把空缺的 options 补回；用户已提交的 options 一律不覆盖。
+        if ($presetApplied) {
+            $presetDef    = ContentModelPresets::get($presetKey);
+            $presetFields = (isset($presetDef['fields']) && is_array($presetDef['fields'])) ? $presetDef['fields'] : [];
+            foreach ($fields as $pfn => $pfdef) {
+                if (!empty($pfdef['options'])) {
+                    continue;
+                }
+                if (empty($presetFields[$pfn]['options']) || !is_array($presetFields[$pfn]['options'])) {
+                    continue;
+                }
+                $fields[$pfn]['options'] = $presetFields[$pfn]['options'];
+            }
+        }
         if (!empty($duplicateFields)) {
             // 字段名即数据表列名，重复会被静默合并成一列；必须拒绝并明确指出是哪几个
             $errUrl = ($action === 'edit')
@@ -1631,6 +1648,7 @@ class ContentModelController extends Controller
                 'default'    => isset($r['default']) ? (string)$r['default'] : '',
                 'searchable' => !empty($r['searchable']),
                 'options'    => $options,
+                'sort_order' => isset($r['sort_order']) ? (int)$r['sort_order'] : 0,
             ];
             if (isset($r['length']) && $r['length'] !== '') {
                 $fields['length'] = (int)$r['length'];

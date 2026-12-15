@@ -504,6 +504,7 @@ a:hover { color: #3a5ef0; text-decoration: underline; }
     cursor: pointer;
     transition: background 0.2s;
     text-decoration: none !important;
+    white-space: nowrap;
 }
 .btn:hover { background: #3a5ef0; text-decoration: none !important; }
 /* 主按钮（.btn-primary，蓝底白字）在悬停/聚焦时固定白字：
@@ -1089,6 +1090,7 @@ a:hover { color: #3a5ef0; text-decoration: underline; }
     line-height: 1.2;
     cursor: pointer;
     text-decoration: none !important;
+    white-space: nowrap;
     transition: background .2s, box-shadow .2s;
     box-shadow: 0 1px 2px rgba(16, 24, 40, .06);
 }
@@ -1166,3 +1168,25 @@ a:hover { color: #3a5ef0; text-decoration: underline; }
 .appcenter-upgrade { color: #d46b08; font-size: 12px; margin-left: 4px; }
 .appcenter-table th, .appcenter-table td { padding: 9px 12px; }
 .badge-info { background: #e6f7ff; color: #1890ff; border: 1px solid #91d5ff; }
+
+/* 按钮文字一律单行：后台按钮文字短，折行只发生在被 flex 挤压或容器过窄时，
+   统一 nowrap 兜底，避免「上传文件」这类两字以上按钮竖排成两行（2026-12-09）。 */
+.btn,
+.btn-primary,
+.btn-secondary,
+.btn-danger,
+.btn-success,
+.btn-default,
+.btn-link,
+.btn-plain,
+.btn-mini,
+.btn-sm,
+.btn-primary-mini,
+.btn-success-mini,
+.btn-danger-mini,
+.btn-topbar,
+.btn-topbar-logout,
+.btn-topbar-primary,
+.btn-topbar-cache {
+    white-space: nowrap;
+}

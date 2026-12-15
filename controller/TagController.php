@@ -187,20 +187,25 @@ class TagController extends Controller
         $start = max(1, $page - 2);
         $end = min($totalPages, $page + 2);
 
+        // 动态模式下 tag_url() 返回的地址已带查询串（?c=Tag&a=lists&name=xxx），
+        // 直接再拼 '?page=' 会得到第二个问号，分页参数失效；这里按是否已有 ? 选择分隔符
+        $tagBase  = tag_url($tagName);
+        $pageGlue = strpos($tagBase, '?') === false ? '?' : '&';
+
         if ($start > 1) {
-            $html .= '<a href="' . tag_url($tagName) . '?page=1">1</a>';
+            $html .= '<a href="' . $tagBase . $pageGlue . 'page=1">1</a>';
             if ($start > 2) $html .= '<span>...</span>';
         }
         for ($i = $start; $i <= $end; $i++) {
             if ($i == $page) {
                 $html .= '<span class="current">' . $i . '</span>';
             } else {
-                $html .= '<a href="' . tag_url($tagName) . '?page=' . $i . '">' . $i . '</a>';
+                $html .= '<a href="' . $tagBase . $pageGlue . 'page=' . $i . '">' . $i . '</a>';
             }
         }
         if ($end < $totalPages) {
             if ($end < $totalPages - 1) $html .= '<span>...</span>';
-            $html .= '<a href="' . tag_url($tagName) . '?page=' . $totalPages . '">' . $totalPages . '</a>';
+            $html .= '<a href="' . $tagBase . $pageGlue . 'page=' . $totalPages . '">' . $totalPages . '</a>';
         }
         $html .= '</div>';
         return $html;

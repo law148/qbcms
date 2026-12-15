@@ -36,8 +36,8 @@ class SearchController extends Controller
                 ['name' => '搜索', 'url' => url('Search')],
             ];
             $this->display('search_results', [
-                'keyword'      => $keyword,
-                'scope'        => 'article',
+'keyword'      => $keyword,
+                'scope'        => 'all',
                 'authorized'   => [],
                 'counts'        => [],
                 'total'         => 0,
@@ -234,7 +234,8 @@ if (in_array('category_id', $cols, true)) {
             'article'   => '搜文章',
             'author'    => '搜作者',
             'comment'   => '搜评论',
-            'guestbook' => '搜留言',
+'guestbook' => '搜留言',
+            'model'     => '搜内容',
         ];
 
         foreach ($authorized as $type) {
@@ -453,14 +454,17 @@ HTML;
      * 获取搜索范围
      */
     private function getSearchScope($authorized) {
-        if (!isset($_GET['scope'])) return $authorized[0] ?? 'article';
+        // 未指定范围时默认「全部」：此前默认取第一个授权类型（通常是 article），
+        // 导致搜索页默认停在「文章」标签，汇总计数有结果而当前列表为空
+        if (!isset($_GET['scope'])) return count($authorized) > 1 ? 'all' : ($authorized[0] ?? 'article');
         $val = urldecode($_GET['scope']);
         if (!empty($val) && !is_array($val) && !mb_check_encoding($val, 'UTF-8')) {
             $converted = @iconv('GBK', 'UTF-8//IGNORE', $val);
             $val = ($converted !== false) ? $converted : $val;
         }
         $val = trim($val);
-        return in_array($val, array_merge(['all'], $authorized)) ? $val : ($authorized[0] ?? 'article');
+        if (in_array($val, array_merge(['all'], $authorized))) return $val;
+        return count($authorized) > 1 ? 'all' : ($authorized[0] ?? 'article');
     }
 
     /**

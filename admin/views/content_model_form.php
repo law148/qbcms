@@ -288,7 +288,8 @@ foreach ($fieldTypes as $tName => $tDef) {
                             <th style="width: 110px;">索引</th>
                             <th style="width: 130px;">默认值</th>
                             <th style="width: 190px;">选项</th>
-                            <th style="width: 70px;" class="cm-center">可搜索</th>
+<th style="width: 70px;" class="cm-center">可搜索</th>
+                            <th style="width: 76px;" class="cm-center">排序</th>
                             <th style="width: 70px;" class="cm-center">操作</th>
                         </tr>
                     </thead>
@@ -409,6 +410,11 @@ foreach ($fieldTypes as $tName => $tDef) {
                                     每图配说明
                                 </label>
                                 <?php endif; ?>
+</td>
+                            <td class="cm-center">
+                                <input type="number" name="fields[<?php echo $i; ?>][sort_order]"
+                                       value="<?php echo (int)(isset($fdef['sort_order']) ? $fdef['sort_order'] : 0); ?>"
+                                       class="cm-in cm-sort" min="0" step="1" placeholder="0">
                             </td>
                             <td class="cm-center">
                                 <input type="checkbox" name="fields[<?php echo $i; ?>][searchable]" value="1"
@@ -682,6 +688,7 @@ foreach ($fieldTypes as $tName => $tDef) {
         h += '<label class="cm-withcap" style="display:none;align-items:center;gap:4px;font-size:12px;color:#555;margin-top:4px;">';
         h += '<input type="checkbox" name="fields[' + i + '][with_caption]" value="1"> 每图配说明</label></td>';
         h += '<td class="cm-center"><input type="checkbox" name="fields[' + i + '][searchable]" value="1"></td>';
+        h += '<td class="cm-center"><input type="number" name="fields[' + i + '][sort_order]" value="" class="cm-in cm-sort" min="0" step="1" placeholder="0"></td>';
         h += '<td class="cm-center"><button type="button" class="btn-mini btn-danger-mini cm-del">删除</button></td>';
         h += '</tr>';
         return h;

@@ -1304,7 +1304,10 @@ if ($useCache && $cacheKey !== '') {
             $this->paginationHtml = $this->generatePagination($currentPage, $totalPages, $cidList, $tid);
         }
 
-        $sql = "SELECT * FROM " . DB_PREFIX . "articles WHERE {$where} ORDER BY is_top DESC, {$byField} {$orderDir}";
+        // 排序末尾追加主键兜底：create_time 撞秒时同一排序值的行顺序不稳定，
+        // LIMIT/OFFSET 翻页会出现同一篇在多页重复或整篇漏掉。$byField 本身为 id 时不再重复追加。
+        $sqlOrderKey = ($byField === 'id') ? '' : ', id DESC';
+        $sql = "SELECT * FROM " . DB_PREFIX . "articles WHERE {$where} ORDER BY is_top DESC, {$byField} {$orderDir}{$sqlOrderKey}";
         if ($num > 0) {
             $sql .= " LIMIT {$num}";
         }
@@ -1341,10 +1344,19 @@ if ($useCache && $cacheKey !== '') {
             $html .= '<span class="disabled">&laquo; 上一页</span>';
         }
 
-        // 页码（最多显示 10 页，避免过多）
-        $start = max(1, $current - 4);
-        $end = min($total, $start + 9);
-        $start = max(1, $end - 9);
+        // 页码：10 页窗口 + 首尾页与省略号（与 DynamicContentTag::buildPagination 口径一致）
+        $window = 10;
+        $start  = max(1, $current - 4);
+        $end    = min($total, $start + $window - 1);
+        $start  = max(1, $end - $window + 1);
+
+        if ($start > 1) {
+            $url = $this->pageUrl(1, $cidList, $tid);
+            $html .= '<a href="' . htmlspecialchars($url, ENT_QUOTES, 'UTF-8') . '">1</a>';
+            if ($start > 2) {
+                $html .= '<span class="gap">...</span>';
+            }
+        }
 
         for ($i = $start; $i <= $end; $i++) {
             if ($i == $current) {
@@ -1353,6 +1365,14 @@ if ($useCache && $cacheKey !== '') {
                 $url = $this->pageUrl($i, $cidList, $tid);
                 $html .= '<a href="' . htmlspecialchars($url, ENT_QUOTES, 'UTF-8') . '">' . $i . '</a>';
             }
+        }
+
+        if ($end < $total) {
+            if ($end < $total - 1) {
+                $html .= '<span class="gap">...</span>';
+            }
+            $url = $this->pageUrl($total, $cidList, $tid);
+            $html .= '<a href="' . htmlspecialchars($url, ENT_QUOTES, 'UTF-8') . '">' . $total . '</a>';
         }
 
         // 下一页
@@ -1380,7 +1400,7 @@ if ($useCache && $cacheKey !== '') {
         }
         if ($tid > 0) {
             $base = topic_url($tid);
-            return $page <= 1 ? $base : $base . '?page=' . $page;
+            return $page <= 1 ? $base : $this->appendQuery($base, ['page' => $page]);
         }
         if (count($cidList) > 1) {
             // 多栏目聚合列表：保留当前 URL 的路径与其它参数，仅改写 page
@@ -1388,13 +1408,39 @@ if ($useCache && $cacheKey !== '') {
         }
         if (count($cidList) === 1) {
             $base = list_url($cidList[0]);
-            return $page <= 1 ? $base : $base . '?page=' . $page;
+            return $page <= 1 ? $base : $this->appendQuery($base, ['page' => $page]);
         }
         // 首页：第 1 页纯净地址
         if ($page <= 1) {
             return url('Home', 'index', []);
         }
         return url('Home', 'index', ['page' => $page]);
+    }
+
+    /**
+     * 在地址后追加查询参数，兼容「地址本身已含查询串」
+     *
+     * 动态模式（伪静态关闭）下栏目/专题地址形如 /index.php?c=List&a=index&id=1，
+     * 若直接再拼 '?page=' 会得到 ...id=1?page=2——第二个 ? 之后的不是合法参数分隔符，
+     * page 不会进入 $_GET，翻页点击后始终停在第 1 页（2026-12-09 修复）。
+     *
+     * @param string $url
+     * @param array  $params
+     * @return string
+     */
+    private function appendQuery($url, array $params = []) {
+        if (empty($params)) {
+            return $url;
+        }
+        $qs = http_build_query($params);
+        if (strpos($url, '?') === false) {
+            return $url . '?' . $qs;
+        }
+        $last = substr($url, -1);
+        if ($last === '?' || $last === '&') {
+            return $url . $qs;
+        }
+        return $url . '&' . $qs;
     }
 
     /**
@@ -2013,7 +2059,10 @@ if ($useCache && $cacheKey !== '') {
             'site_name_global'        => $configs['site_name'] ?? '',
             'site_keywords_global'    => $configs['site_keywords'] ?? '',
             'site_description_global' => $configs['site_description'] ?? '',
-            'site_logo'               => $configs['site_logo'] ?? '',
+            // 未设置 logo 时用内置兜底图，避免新装站点首页输出 <img src=""> 破图
+            'site_logo'               => trim((string)($configs['site_logo'] ?? '')) !== ''
+                ? (string)$configs['site_logo']
+                : (function_exists('logo_fallback_url') ? logo_fallback_url() : '/static/images/logo-default.png'),
             'site_stats_code'         => $configs['site_stats_code'] ?? '',
             'site_email'              => $configs['site_email'] ?? '',
             'site_qq'                 => $configs['site_qq'] ?? '',

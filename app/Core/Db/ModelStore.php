@@ -205,7 +205,7 @@ class ModelStore
                 if (!isset($existing[$fname])) {
                     $fdef['locked'] = true;
                     $fdef['sort_order'] = $order * 10;
-                    $this->insertFieldRow($modelId, $fname, $fdef, $order, true);
+                    $this->insertFieldRow($modelId, $fname, $fdef, $order * 10, true);
                     $written++;
                 }
                 $order++;
@@ -353,7 +353,7 @@ class ModelStore
 
         $order = 0;
         foreach ($norm['fields'] as $fname => $fdef) {
-            $this->insertFieldRow($modelId, $fname, $fdef, $order);
+            $this->insertFieldRow($modelId, $fname, $fdef, $order * 10);
             $order++;
         }
 
@@ -672,19 +672,19 @@ class ModelStore
         foreach ($plan as $p) {
             switch ($p['op']) {
                 case 'insert_builtin':
-                    $this->insertFieldRow($modelId, $p['name'], $p['fdef'], $p['order'], true);
+                    $this->insertFieldRow($modelId, $p['name'], $p['fdef'], $p['order'] * 10, true);
                     $inserted++;
                     break;
                 case 'update_builtin':
-                    $this->updateFieldRow($p['id'], $p['fdef'], $p['order'], true);
+                    $this->updateFieldRow($p['id'], $p['fdef'], $p['order'] * 10, true);
                     $updated++;
                     break;
                 case 'update_custom':
-                    $this->updateFieldRow($p['id'], $p['fdef'], $p['order'], false);
+                    $this->updateFieldRow($p['id'], $p['fdef'], $p['order'] * 10, false);
                     $updated++;
                     break;
                 case 'insert_custom':
-                    $this->insertFieldRow($modelId, $p['name'], $p['fdef'], $p['order'], false);
+                    $this->insertFieldRow($modelId, $p['name'], $p['fdef'], $p['order'] * 10, false);
                     $inserted++;
                     break;
             }
@@ -890,7 +890,7 @@ class ModelStore
             'index_type'    => isset($fdef['index']) ? (string)$fdef['index'] : '',
             'default_value' => $this->defaultValue($fdef),
             'options'       => $this->encodeOptions(isset($fdef['options']) ? $fdef['options'] : []),
-            'sort_order'    => (int)$order * 10,
+            'sort_order'    => (int)$order,
             'searchable'    => !empty($fdef['searchable']) ? 1 : 0,
             'locked'        => $locked ? 1 : 0,
             'label_locked'  => !empty($fdef['label_locked']) ? 1 : 0,
@@ -921,7 +921,7 @@ class ModelStore
             'index_type'    => isset($fdef['index']) ? (string)$fdef['index'] : '',
             'default_value' => $this->defaultValue($fdef),
             'options'       => $this->encodeOptions(isset($fdef['options']) ? $fdef['options'] : []),
-            'sort_order'    => (int)$order * 10,
+            'sort_order'    => (int)$order,
             'searchable'    => !empty($fdef['searchable']) ? 1 : 0,
             'locked'        => $locked ? 1 : 0,
             'label_locked'  => !empty($fdef['label_locked']) ? 1 : 0,
@@ -944,19 +944,45 @@ class ModelStore
             $byName[(string)$r['name']] = $r;
         }
 
+        // 字段顺序：以字段定义中的 sort_order 为准（后台字段管理可编辑）；
+        // 未指定（0/空）的字段排在已指定字段之后，按提交顺序递增，步长 10 留出手工插空余量
+        $items = [];
+        $maxSort = 0;
+        $idx = 0;
+        foreach ($fields as $fname => $fdef) {
+            $sort = isset($fdef['sort_order']) ? (int)$fdef['sort_order'] : 0;
+            if ($sort < 0) { $sort = 0; }
+            if ($sort > $maxSort) { $maxSort = $sort; }
+            $items[] = ['name' => $fname, 'fdef' => $fdef, 'sort' => $sort, 'pos' => $idx++];
+        }
+        usort($items, function ($a, $b) {
+            if ($a['sort'] === $b['sort']) { return $a['pos'] - $b['pos']; }
+            $sa = $a['sort'] > 0 ? $a['sort'] : PHP_INT_MAX;
+            $sb = $b['sort'] > 0 ? $b['sort'] : PHP_INT_MAX;
+            if ($sa === $sb) { return $a['pos'] - $b['pos']; }
+            return $sa < $sb ? -1 : 1;
+        });
+
         $inserted = 0;
         $updated = 0;
-        $order = 0;
-        foreach ($fields as $fname => $fdef) {
+        $auto = $maxSort;
+        foreach ($items as $item) {
+            $fname = (string)$item['name'];
+            $fdef  = $item['fdef'];
+            if ($item['sort'] > 0) {
+                $sortVal = $item['sort'];
+            } else {
+                $auto += 10;
+                $sortVal = $auto;
+            }
             if (isset($byName[$fname])) {
-                $this->updateFieldRow((int)$byName[$fname]['id'], $fdef, $order);
+                $this->updateFieldRow((int)$byName[$fname]['id'], $fdef, $sortVal);
                 $updated++;
                 unset($byName[$fname]);
             } else {
-                $this->insertFieldRow($modelId, $fname, $fdef, $order);
+                $this->insertFieldRow($modelId, $fname, $fdef, $sortVal);
                 $inserted++;
             }
-            $order++;
         }
 
         $disabled = 0;

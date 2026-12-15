@@ -12,6 +12,7 @@ require_once __DIR__ . '/Helper/Database.php';
 require_once __DIR__ . '/Helper/Auth.php';
 require_once __DIR__ . '/Helper/Admin.php';
 require_once __DIR__ . '/Helper/Upload.php';
+require_once __DIR__ . '/Helper/Download.php';
 
 /**
  * 轻量级自动加载器（供独立脚本使用，避免 \qbcms\Core\Database 等类找不到）

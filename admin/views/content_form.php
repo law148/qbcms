@@ -85,6 +85,60 @@ if (!function_exists('cf_temporal_value')) {
     }
 }
 
+/** 文件类字段允许的扩展名（与上传内核同源，避免提示文案与实际校验不一致） */
+if (!function_exists('cf_file_allowed_exts')) {
+    function cf_file_allowed_exts()
+    {
+        static $exts = null;
+        if ($exts === null) {
+            $exts = [];
+            if (class_exists('\\qbcms\\Core\\MediaPicker')) {
+                $map = \qbcms\Core\MediaPicker::extensionMap();
+                if (isset($map['file']) && is_array($map['file'])) {
+                    $exts = array_values($map['file']);
+                }
+            }
+            if (empty($exts)) {
+                $exts = ['zip'];
+            }
+        }
+        return $exts;
+    }
+}
+
+/** 文件选择框的 accept 属性 */
+if (!function_exists('cf_file_accept')) {
+    function cf_file_accept()
+    {
+        return implode(',', array_map(function ($ext) {
+            return '.' . $ext;
+        }, cf_file_allowed_exts()));
+    }
+}
+
+/** 单个附件上传上限的友好文案（0 表示不限制） */
+if (!function_exists('cf_file_max_text')) {
+    function cf_file_max_text()
+    {
+        $bytes = 0;
+        if (class_exists('\\qbcms\\Core\\MediaPicker')) {
+            $bytes = (int)\qbcms\Core\MediaPicker::attachmentMaxSize();
+        }
+        if ($bytes <= 0) {
+            return '不限制';
+        }
+        $units = ['B', 'KB', 'MB', 'GB', 'TB'];
+        $index = 0;
+        $value = (float)$bytes;
+        while ($value >= 1024 && $index < 4) {
+            $value /= 1024;
+            $index++;
+        }
+        $text = $index === 0 ? (string)(int)$value : rtrim(rtrim(number_format($value, 1, '.', ''), '0'), '.');
+        return $text . $units[$index];
+    }
+}
+
 $editorFields = [];   // 需要初始化富文本编辑器的字段
 $imageFields  = [];   // 使用 MediaPicker 的字段
 
@@ -107,8 +161,19 @@ if (!function_exists('cf_render_control')) {
 
         switch ($type) {
             case 'textarea':
-                return '<textarea id="' . e($inputId) . '" name="' . e($name) . '" class="cf-input cf-textarea" rows="5"'
+                // 可选 placeholder / hint 由字段 options 承载（textarea 不用下拉选项，
+                // 故 options 复用为 ['placeholder'=>示例, 'hint'=>说明]）。
+                // 示例放 placeholder 而非默认值：默认值会随表单提交，示例地址可能被直接渲染到前台。
+                $taOpts = (isset($ctrl['options']) && is_array($ctrl['options'])) ? $ctrl['options'] : [];
+                $taPh   = isset($taOpts['placeholder']) ? (string)$taOpts['placeholder'] : '';
+                $taHint = isset($taOpts['hint']) ? (string)$taOpts['hint'] : '';
+                $html = '<textarea id="' . e($inputId) . '" name="' . e($name) . '" class="cf-input cf-textarea" rows="5"'
+                    . ($taPh !== '' ? ' placeholder="' . e($taPh) . '"' : '')
                     . $reqAttr . '>' . e((string)$value) . '</textarea>';
+                if ($taHint !== '') {
+                    $html .= '<p class="cf-field-hint">' . e($taHint) . '</p>';
+                }
+                return $html;
 
             case 'editor':
                 $state['editors'][] = $fname;
@@ -304,8 +369,23 @@ if (!function_exists('cf_render_control')) {
                 return $html;
 
             case 'file':
-                return '<input type="text" id="' . e($inputId) . '" name="' . e($name) . '" class="cf-input"'
-                    . ' value="' . e(is_array($value) ? '' : (string)$value) . '" placeholder="文件地址"' . $reqAttr . '>';
+                // 文件字段：文本框（可直接粘地址）+ 上传按钮，上传走后台统一端点（dir=file）
+                $state['files'][] = $fname;
+                $cur  = is_array($value) ? '' : (string)$value;
+                $html = '<div class="cf-file-field">';
+                $html .= '<div class="cf-file-row">';
+                $html .= '<input type="text" id="' . e($inputId) . '" name="' . e($name) . '" class="cf-input cf-file-url"'
+                    . ' value="' . e($cur) . '" placeholder="可直接粘贴文件地址，或点右侧「上传文件」"' . $reqAttr . '>';
+                $html .= '<button type="button" class="btn-plain cf-file-btn" data-input="' . e($inputId) . '">上传文件</button>';
+                $html .= '</div>';
+                $html .= '<p class="cf-file-tip" id="' . e($inputId) . '_tip">'
+                    . '允许：' . e(implode(' / ', cf_file_allowed_exts())) . '；单文件上限 ' . e(cf_file_max_text())
+                    . '。可执行类型（exe / apk / dmg 等）不在上传白名单内，请改传压缩包或直接填写外部地址。'
+                    . '</p>';
+                $html .= '<input type="file" class="cf-file-picker" data-input="' . e($inputId) . '"'
+                    . ' accept="' . e(cf_file_accept()) . '" hidden>';
+                $html .= '</div>';
+                return $html;
 
             case 'email':
                 return '<input type="email" id="' . e($inputId) . '" name="' . e($name) . '" class="cf-input"'
@@ -391,7 +471,7 @@ if (!function_exists('cf_render_control')) {
             <?php if (empty($controls)): ?>
             <div class="cf-empty">该模型尚未定义字段，请先到「模型设置」添加字段。</div>
             <?php else: ?>
-                <?php $__cfState = ['editors' => [], 'images' => [], 'gallery' => []]; ?>
+                <?php $__cfState = ['editors' => [], 'images' => [], 'gallery' => [], 'files' => []]; ?>
                 <?php foreach ($controls as $fname => $ctrl): ?>
                 <?php
                 $ctype  = isset($ctrl['type']) ? (string)$ctrl['type'] : 'text';
@@ -422,6 +502,15 @@ if (!function_exists('cf_render_control')) {
 
 <?php $__cfEditors = isset($__cfState['editors']) ? $__cfState['editors'] : []; ?>
 <?php $__cfImages  = isset($__cfState['images']) ? $__cfState['images'] : []; ?>
+<?php $__cfFiles   = isset($__cfState['files']) ? $__cfState['files'] : []; ?>
+<?php
+// 文件上传端点：沿用后台统一上传入口，目录类型 file，落盘 uploads/download/年/月/日/
+$__cfFileEndpoint = function_exists('media_upload_url') ? media_upload_url() : '';
+if ($__cfFileEndpoint === '') {
+    $__cfFileEndpoint = 'assets/kindeditor/php/upload_json.php';
+}
+$__cfFileEndpoint .= (strpos($__cfFileEndpoint, '?') === false ? '?' : '&') . 'dir=file&subdir=download&format=kindeditor';
+?>
 
 <?php if (!empty($__cfEditors)): ?>
 <?php require __DIR__ . '/editor.php'; ?>
@@ -647,6 +736,98 @@ if (!function_exists('cf_render_control')) {
 </script>
 <?php endif; ?>
 
+<?php if (!empty($__cfFiles)): ?>
+<script>
+(function () {
+    var endpoint = <?php echo json_encode($__cfFileEndpoint, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE); ?>;
+    var fields = <?php echo json_encode(array_values($__cfFiles), JSON_UNESCAPED_UNICODE); ?>;
+
+    function fmtSize(bytes) {
+        var units = ['B', 'KB', 'MB', 'GB'];
+        var i = 0, v = Number(bytes) || 0;
+        while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+        return (i === 0 ? String(v) : v.toFixed(1)) + units[i];
+    }
+
+    // 上传文件后按同表约定字段名回填类型与大小：仅填空值，不覆盖已手填内容
+    function autoFillMeta(file) {
+        var name = String(file && file.name || '');
+        var dot = name.lastIndexOf('.');
+        var ext = dot > -1 ? name.slice(dot + 1).toLowerCase() : '';
+        var typeInput = document.getElementById('field_file_type');
+        var sizeInput = document.getElementById('field_file_size');
+        if (typeInput && !typeInput.value && ext) {
+            typeInput.value = ext.toUpperCase();
+        }
+        if (sizeInput && !sizeInput.value && file && file.size > 0) {
+            sizeInput.value = fmtSize(file.size);
+        }
+    }
+
+    function bindField(fname) {
+        var input = document.getElementById('field_' + fname);
+        var tip = document.getElementById('field_' + fname + '_tip');
+        var btn = document.querySelector('.cf-file-btn[data-input="field_' + fname + '"]');
+        var picker = document.querySelector('.cf-file-picker[data-input="field_' + fname + '"]');
+        if (!input || !btn || !picker) { return; }
+        var tipDefault = tip ? tip.textContent : '';
+        var btnLabel = btn.textContent;
+
+        function setTip(text, state) {
+            if (!tip) { return; }
+            tip.className = 'cf-file-tip' + (state ? ' cf-file-' + state : '');
+            tip.textContent = text;
+        }
+        function busy(on) {
+            btn.disabled = !!on;
+            btn.textContent = on ? '上传中…' : btnLabel;
+        }
+
+        btn.addEventListener('click', function () { picker.click(); });
+
+        picker.addEventListener('change', function () {
+            var file = picker.files && picker.files[0];
+            if (!file) { return; }
+            var fd = new FormData();
+            fd.append('imgFile', file);
+            busy(true);
+            setTip('正在上传：' + file.name, '');
+            var xhr = new XMLHttpRequest();
+            xhr.open('POST', endpoint, true);
+            xhr.onload = function () {
+                busy(false);
+                picker.value = '';
+                var json = null;
+                try { json = JSON.parse(xhr.responseText); } catch (e) { json = null; }
+                if (!json) { setTip('上传失败：服务端返回不是合法 JSON', 'err'); return; }
+                if (json.error) { setTip(String(json.message || json.error), 'err'); return; }
+                var url = json.url || json.location || '';
+                if (!url) { setTip('上传失败：未返回文件地址', 'err'); return; }
+                input.value = url;
+                autoFillMeta(file);
+                setTip('已上传：' + file.name + '（' + fmtSize(file.size) + '）', 'ok');
+            };
+            xhr.onerror = function () {
+                busy(false);
+                picker.value = '';
+                setTip('上传失败：网络错误', 'err');
+            };
+            xhr.send(fd);
+        });
+
+        input.addEventListener('input', function () {
+            if (input.value === '') { setTip(tipDefault, ''); }
+        });
+    }
+
+    function init() { fields.forEach(bindField); }
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+    } else { init(); }
+})();
+</script>
+<?php endif; ?>
+
 <style>
 .page-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 20px; }
 .page-header h2 { font-size: 20px; color: #333; margin-bottom: 4px; }
@@ -686,6 +867,17 @@ if (!function_exists('cf_render_control')) {
 .cf-img-empty { color: #bbb; font-size: 13px; }
 .cf-img-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .cf-img-url { width: 100%; margin-top: 4px; }
+
+/* 文件字段：文本框 + 上传按钮 */
+.cf-file-field { width: 100%; }
+.cf-file-row { display: flex; gap: 8px; align-items: center; }
+.cf-file-row .cf-file-url { flex: 1 1 auto; min-width: 0; }
+/* 按钮不参与压缩、文字不折行，否则「上传文件」会被挤成竖排两行 */
+.cf-file-row .cf-file-btn { flex: 0 0 auto; white-space: nowrap; }
+.cf-file-tip { margin: 6px 0 0; font-size: 12px; color: #999; line-height: 1.6; }
+.cf-field-hint { margin: 6px 0 0; font-size: 12px; color: #999; line-height: 1.6; }
+.cf-file-tip.cf-file-ok { color: #2e7d32; }
+.cf-file-tip.cf-file-err { color: #c62828; }
 
 /* 图集（多图）控件 */
 .cf-images-field { width: 100%; }

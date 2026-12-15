@@ -44,7 +44,7 @@ define('DEBUG_MODE', false);
 define('SITE_URL', '');
 
 // 当前版本号（语义化版本：主版本.次版本.修订号）
-define('QBCMS_VERSION', '1.9.1');
+define('QBCMS_VERSION', '1.10.0');
 
 // ===== URL 伪静态配置 =====
 // 开启后，url() 等函数生成伪静态格式（需在 IIS/Apache/Nginx 配置对应 Rewrite 规则）

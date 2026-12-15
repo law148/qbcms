@@ -222,8 +222,23 @@ $template = $this->resolveTemplate($def, 'list');
                 $title = '会员专属内容';
             }
         }
-        $restrictedTipHtml = '<div class="member-tip"><p>本内容仅向指定会员开放：请先 '
+$restrictedTipHtml = '<div class="member-tip"><p>本内容仅向指定会员开放：请先 '
             . '<a href="/member/login">登录</a>；若已登录仍无法查看，说明当前账号角色不在允许范围内，请联系管理员。</p></div>';
+
+        // ===== 多线路下载地址（主地址 + 备用线路合并成一张线路面板）=====
+        // 模板引擎不支持 {if}/{foreach}，此处把多行字段预渲染成 HTML 片段，
+        // 模板只用 {raw:item.download_links_html} 一行；受限字段已在上方清空，故受限时不输出。
+        // min_items=2：只有一个下载入口时不输出面板，由详情页「立即下载」按钮承担，
+        // 避免只有一个地址时还出现「共 1 条线路」的空架势。
+        $item['download_links_html'] = '';
+        if (!empty($item['download_links']) && function_exists('download_links_html')) {
+            $item['download_links_html'] = download_links_html((string)$item['download_links'], [
+                'title'     => '下载线路',
+                'main_url'  => trim((string)($item['file_url'] ?? '')),
+                'main_name' => '主线路',
+                'min_items' => 2,
+            ]);
+        }
 
         $statusCond = $model->hasColumn('status') ? ' AND status = 1' : '';
         // 栏目作用域下：上/下一篇限定同栏目
