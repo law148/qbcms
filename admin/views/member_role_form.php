@@ -7,6 +7,9 @@
  * @var array          $permMap        权限点映射 [key => name]
  * @var array          $selectedPerms  已选权限
  * @var bool           $isSuper        是否为全部权限
+ * @var array          $categories     可投稿栏目列表
+ * @var array          $selectedCats   角色已选投稿栏目
+ * @var bool           $allCategories  是否为全部投稿栏目
  * @var int            $defaultRoleId  系统设置里的注册默认角色 ID
  * @var array          $admin          管理员信息
  */
@@ -95,6 +98,72 @@ $isRegisterDefault = $isEdit && $roleId > 0 && $roleId === (int)($defaultRoleId 
                 </div>
             </div>
 
+            <div class="form-group">
+                <label>投稿栏目权限</label>
+                <div class="perm-options">
+                    <label class="perm-checkbox perm-all">
+                        <input type="checkbox" name="all_categories" value="1" id="catAll"
+                               <?php echo $allCategories ? 'checked' : ''; ?>
+                               onchange="toggleAllCategories(this);">
+                        <span><strong>全选/全不选</strong></span>
+                        <span style="font-size:12px;color:#999;margin-left:6px;">一键勾选或取消下列全部栏目（勾选的栏目才允许该角色投稿）</span>
+                    </label>
+                    <p style="font-size:12px;color:#888;margin:6px 0;">仅可向下列勾选的栏目投稿；会员个人另有勾选的栏目会与此叠加（相+）。勾选父栏目后，其所有子栏目一并可投；灰色的父栏目本身不允许投稿，仅作分组标题。</p>
+                    <?php $selCatIds = array_map('intval', $selectedCats); ?>
+                    <?php
+                    // 递归渲染节点：|-- 前缀体现层级；_disabled 的纯标题节点 checkbox 不可选
+                    $renderCatNodes = function ($nodes) use (&$renderCatNodes, $selCatIds) {
+                        foreach ($nodes as $node) {
+                            $cid = (int)$node['id'];
+                            $disabled = !empty($node['_disabled']);
+                            $label = $node['level_prefix'] . $node['name']
+                                   . ((isset($node['is_visible']) && (int)$node['is_visible'] !== 1) ? '（导航隐藏）' : '');
+                            echo '<label class="perm-checkbox">';
+                            echo '<input type="checkbox" name="categories[]" value="' . $cid . '"'
+                               . ((!$disabled && in_array($cid, $selCatIds, true)) ? ' checked' : '')
+                               . ($disabled ? ' disabled' : '')
+                               . ' onchange="onCatItemChange(this);">';
+                            echo '<span>' . e($label) . '</span>';
+                            echo '</label>';
+                            if (!empty($node['_children'])) {
+                                $renderCatNodes($node['_children']);
+                            }
+                        }
+                    };
+                    ?>
+                    <div class="cat-columns" id="catGrid">
+                        <?php if (empty($categories)): ?>
+                        <span style="color:#999;">暂无允许投稿的文章栏目（请先在栏目管理中开启栏目「允许会员投稿」）</span>
+                        <?php else: ?>
+                        <?php foreach ($categories as $root): ?>
+                        <?php
+                        $rootId = (int)$root['id'];
+                        $rootDisabled = !empty($root['_disabled']);
+                        $rootHidden = (isset($root['is_visible']) && (int)$root['is_visible'] !== 1);
+                        ?>
+                        <div class="cat-group">
+                            <label class="cat-group-title" title="<?php echo $rootDisabled ? '该栏目本身不允许投稿，此处只列出允许投稿的子栏目' : '勾选即选中本组全部栏目（含子栏目）'; ?>">
+                                <input type="checkbox" name="categories[]" value="<?php echo $rootId; ?>"
+                                       <?php echo (!$rootDisabled && in_array($rootId, $selCatIds)) ? 'checked' : ''; ?>
+                                       <?php echo $rootDisabled ? 'disabled' : ''; ?>
+                                       onchange="toggleGroup(this);">
+                                <strong><?php echo e($root['name'] . ($rootHidden ? '（导航隐藏）' : '')); ?></strong>
+                                <span class="cat-group-hint"><?php echo $rootDisabled ? '仅子栏目可投' : '全选本组'; ?></span>
+                            </label>
+                            <div class="cat-group-body">
+                                <?php if (empty($root['_children'])): ?>
+                                <span style="color:#999;font-size:12px;padding:8px;">（无允许投稿的子栏目）</span>
+                                <?php else: ?>
+                                <?php $renderCatNodes($root['_children']); ?>
+                                <?php endif; ?>
+                            </div>
+                        </div>
+                        <?php endforeach; ?>
+                        <?php endif; ?>
+                    </div>
+                </div>
+            </div>
+
             <div class="form-actions">
                 <button type="submit" class="btn" style="background:#1a73e8;"><?php echo $isEdit ? '保存修改' : '创建角色'; ?></button>
                 <a href="<?php echo admin_url('MemberRole'); ?>" class="btn" style="background:#999;text-decoration:none;">取消</a>
@@ -115,6 +184,33 @@ function toggleAllPerms(checkbox) {
     } else {
         grid.style.opacity = '1';
         grid.style.pointerEvents = 'auto';
+    }
+}
+
+function toggleGroup(checkbox) {
+    var group = checkbox.closest('.cat-group');
+    if (!group) { return; }
+    var boxes = group.querySelectorAll('.cat-group-body input[type=checkbox]');
+    for (var i = 0; i < boxes.length; i++) {
+        boxes[i].checked = checkbox.checked;
+    }
+}
+
+function onCatItemChange(checkbox) {
+    var group = checkbox.closest('.cat-group');
+    if (!group) { return; }
+    var head = group.querySelector('.cat-group-title input[type=checkbox]');
+    if (!checkbox.checked && head && head.checked) {
+        head.checked = false;
+    }
+}
+
+function toggleAllCategories(checkbox) {
+    var grid = document.getElementById('catGrid');
+    if (!grid) { return; }
+    var boxes = grid.querySelectorAll('input[type=checkbox]:not([disabled])');
+    for (var i = 0; i < boxes.length; i++) {
+        boxes[i].checked = checkbox.checked;
     }
 }
 </script>
@@ -143,6 +239,12 @@ function toggleAllPerms(checkbox) {
 .perm-all input { margin-right: 8px; }
 
 .perm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.cat-columns { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; align-items: start; }
+.cat-group { border: 1px solid #e8e8e8; border-radius: 6px; overflow: hidden; background: #fff; }
+.cat-group-title { display: flex; align-items: center; gap: 6px; padding: 8px 10px; margin: 0; background: #f2f5fb; border-left: 3px solid #1a73e8; cursor: pointer; font-size: 13px; }
+.cat-group-hint { font-size: 11px; color: #999; margin-left: auto; font-weight: 400; }
+.cat-group-body { display: flex; flex-direction: column; gap: 4px; padding: 8px; }
+.cat-group-body .perm-checkbox { width: 100%; }
 .perm-checkbox { display: flex; align-items: center; padding: 8px 12px; background: #fff; border: 1px solid #e8e8e8; border-radius: 4px; cursor: pointer; font-size: 14px; }
 .perm-checkbox:hover { border-color: #1a73e8; background: #f7f9fc; }
 .perm-checkbox input { margin-right: 8px; }

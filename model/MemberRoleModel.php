@@ -111,4 +111,53 @@ class MemberRoleModel extends Model
         }
         return json_encode(array_values(array_unique($perms)));
     }
+
+    /**
+     * 幂等补齐 categories 列（兼容老库：角色表尚无该列时自动 ALTER）
+     * 供后台角色编辑/保存入口调用，避免保存时报「no such column: categories」。
+     * @return bool 本次是否真正加了列
+     */
+    public function ensureCategoriesColumn() {
+        try {
+            $ddl = new \qbcms\Core\Db\DDL();
+            return $ddl->addColumn('member_roles', 'categories', [
+                'type' => 'text', 'nullable' => false, 'default' => '',
+            ]);
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
+    /**
+     * 解析角色可投稿栏目（兼容老库无 categories 列的情况）
+     * @param mixed $categories JSON 数组字符串 / '*' / null
+     * @return array [category_id, ...]
+     */
+    public static function parseCategories($categories) {
+        if ($categories === '*' || $categories === null) {
+            return ['*'];
+        }
+        $arr = json_decode($categories, true);
+        return is_array($arr) ? $arr : [];
+    }
+
+    /**
+     * 编码角色可投稿栏目为存储字符串
+     * '*' 表示该角色可向所有栏目投稿（与权限的 '*' 语义一致）
+     * @param array $ids
+     * @return string
+     */
+    public static function encodeCategories($ids) {
+        if (in_array('*', $ids)) {
+            return '*';
+        }
+        $out = [];
+        foreach ($ids as $id) {
+            $id = (int)$id;
+            if ($id > 0) {
+                $out[] = $id;
+            }
+        }
+        return json_encode(array_values(array_unique($out)));
+    }
 }

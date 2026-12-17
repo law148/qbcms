@@ -104,15 +104,30 @@ function member_current() {
 function member_has_permission($permKey) {
     ensure_session();
 
-    // 兼容旧 session：权限未加载或为空时从数据库补全
-    $permsEmpty = !isset($_SESSION['member_permissions']) || (is_array($_SESSION['member_permissions']) && empty($_SESSION['member_permissions']));
-    if ($permsEmpty && !empty($_SESSION['member_id'])) {
+    // 请求内缓存（用 GLOBALS 以便登录/登出时重置，避免同请求内快照过期）
+    if (!isset($GLOBALS['_qb_member_perm_cache']) || !is_array($GLOBALS['_qb_member_perm_cache'])) {
+        $GLOBALS['_qb_member_perm_cache'] = [];
+    }
+    $cacheKey = (string)$permKey;
+    if (array_key_exists($cacheKey, $GLOBALS['_qb_member_perm_cache'])) {
+        return $GLOBALS['_qb_member_perm_cache'][$cacheKey];
+    }
+
+    $memberId = (int)($_SESSION['member_id'] ?? 0);
+    $perms = $_SESSION['member_permissions'] ?? [];
+    $has = in_array('*', $perms) || in_array($permKey, $perms);
+
+    // 角色权限签名校验：后台编辑角色后，已登录会员的 session 权限快照会过期。
+    // 用「角色权限+投稿栏目」的签名与库中当前值对比，不一致则重新加载，使授权变更立即生效。
+    $db = null;
+    $roleRow = null;
+    $roleId = (int)($_SESSION['member_role_id'] ?? 0);
+    if ($memberId > 0) {
         $db = \qbcms\Core\Database::getInstance();
-        $roleId = (int)($_SESSION['member_role_id'] ?? 0);
         if ($roleId <= 0) {
             $memberRow = $db->fetch(
                 'SELECT role_id FROM ' . $db->table('members') . ' WHERE id = ?',
-                [(int)$_SESSION['member_id']]
+                [$memberId]
             );
             if ($memberRow && !empty($memberRow['role_id'])) {
                 $roleId = (int)$memberRow['role_id'];
@@ -120,19 +135,43 @@ function member_has_permission($permKey) {
             }
         }
         if ($roleId > 0) {
-            $role = $db->fetch(
-                'SELECT name, permissions FROM ' . $db->table('member_roles') . ' WHERE id = ?',
+            // permissions 一定存在；categories 可能为老库缺失，交给 DDL 补列兜底
+            try {
+                $ddl = new \qbcms\Core\Db\DDL();
+                $ddl->addColumn('member_roles', 'categories', [
+                    'type' => 'text', 'nullable' => false, 'default' => '',
+                ]);
+            } catch (\Throwable $e) { /* 补列失败不阻断权限判断 */ }
+            $roleRow = $db->fetch(
+                'SELECT name, permissions, categories FROM ' . $db->table('member_roles') . ' WHERE id = ?',
                 [$roleId]
             );
-            if ($role) {
-                $_SESSION['member_permissions'] = \model\MemberRoleModel::parsePermissions($role['permissions'] ?? '');
-                $_SESSION['member_role_name'] = $role['name'] ?? '';
-            }
+        }
+
+        // 签名不一致（含老 session 无签名）→ 以库中角色为准刷新
+        $curSig = $roleRow ? md5((string)($roleRow['permissions'] ?? '') . '|' . (string)($roleRow['categories'] ?? '')) : '';
+        $oldSig = (string)($_SESSION['member_role_perm_sig'] ?? '');
+        if ($roleRow && ($oldSig === '' || $oldSig !== $curSig)) {
+            $_SESSION['member_permissions'] = \model\MemberRoleModel::parsePermissions($roleRow['permissions'] ?? '');
+            $_SESSION['member_role_name'] = $roleRow['name'] ?? '';
+            $_SESSION['member_role_perm_sig'] = $curSig;
+            $perms = $_SESSION['member_permissions'];
+            $has = in_array('*', $perms) || in_array($permKey, $perms);
         }
     }
 
-    $perms = $_SESSION['member_permissions'] ?? [];
-    return in_array('*', $perms) || in_array($permKey, $perms);
+    // 投稿权限特判：角色/个人只要被授予了可投稿栏目，即视为拥有 contribution 功能权限。
+    // 修复「角色编辑里只勾了投稿栏目、未勾 contribution 键 → 前台会员中心看不到投稿菜单」的问题。
+    if (!$has && $permKey === 'contribution' && $memberId > 0) {
+        if ($db === null) { $db = \qbcms\Core\Database::getInstance(); }
+        $memberModel = new \model\MemberModel();
+        if (!empty($memberModel->getCategories($memberId))) {
+            $has = true;
+        }
+    }
+
+    $GLOBALS['_qb_member_perm_cache'][$cacheKey] = $has;
+    return $has;
 }
 
 /**
@@ -153,6 +192,9 @@ function member_set_session($member) {
     $_SESSION['member_role_name']    = $member['role_name'] ?? '';
     $rolePerms = $member['role_permissions'] ?? '';
     $_SESSION['member_permissions'] = \model\MemberRoleModel::parsePermissions($rolePerms);
+    // 角色权限签名：后台改角色权限/投稿栏目后，member_has_permission 据此发现快照过期并重载
+    $_SESSION['member_role_perm_sig'] = $member['role_perm_sig'] ?? '';
+    $GLOBALS['_qb_member_perm_cache'] = [];
 }
 
 /**
@@ -160,6 +202,7 @@ function member_set_session($member) {
  */
 function member_clear_session() {
     ensure_session();
+    $GLOBALS['_qb_member_perm_cache'] = [];
     unset($_SESSION['member_id']);
     unset($_SESSION['member_username']);
     unset($_SESSION['member_display_name']);
@@ -170,6 +213,7 @@ function member_clear_session() {
     unset($_SESSION['member_role_id']);
     unset($_SESSION['member_role_name']);
     unset($_SESSION['member_permissions']);
+    unset($_SESSION['member_role_perm_sig']);
     unset($_SESSION['member_avatar']);
     unset($_SESSION['member_gender']);
     unset($_SESSION['member_address']);

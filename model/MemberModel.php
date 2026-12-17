@@ -244,11 +244,32 @@ class MemberModel extends Model
      * 按 ID 获取会员（含角色信息）
      */
     public function getByIdWithRole($id) {
+        // 老库兼容：确保 member_roles.categories 列存在（与投稿栏目授权共用同一幂等补列）
+        try {
+            $ddl = new \qbcms\Core\Db\DDL();
+            $ddl->addColumn('member_roles', 'categories', [
+                'type' => 'text', 'nullable' => false, 'default' => '',
+            ]);
+        } catch (\Throwable $e) { /* 补列失败时下方仍按无 categories 处理 */ }
         $sql = "SELECT m.*, r.name AS role_name, r.permissions AS role_permissions
                 FROM " . $this->getTable() . " m
                 LEFT JOIN " . $this->db->table('member_roles') . " r ON m.role_id = r.id
                 WHERE m.id = ?";
-        return $this->db->fetch($sql, [$id]);
+        $row = $this->db->fetch($sql, [$id]);
+        if ($row) {
+            // 角色权限签名：后台改角色权限/投稿栏目后，member_has_permission 据此发现 session 快照过期并重载。
+            // categories 用原始存储值，口径须与 Auth::member_has_permission 中的签名计算一致。
+            $catRaw = '';
+            if ((int)($row['role_id'] ?? 0) > 0) {
+                $roleRow = $this->db->fetch(
+                    'SELECT categories FROM ' . $this->db->table('member_roles') . ' WHERE id = ?',
+                    [(int)$row['role_id']]
+                );
+                $catRaw = (string)($roleRow['categories'] ?? '');
+            }
+            $row['role_perm_sig'] = md5((string)($row['role_permissions'] ?? '') . '|' . $catRaw);
+        }
+        return $row;
     }
 
     /**
@@ -287,6 +308,25 @@ class MemberModel extends Model
      * @return array [category_id, ...]
      */
     public function getCategories($memberId) {
+        // 个人显式授权 ∪ 所属角色授权（相+），二者取并集
+        // getRoleCategories() 已把角色的 '*'（全部栏目）解析为实际栏目 ID 列表
+        $ids = $this->getOwnCategories($memberId);
+        $roleIds = $this->getRoleCategories($memberId);
+        foreach ($roleIds as $rid) {
+            if (!in_array($rid, $ids, true)) {
+                $ids[] = $rid;
+            }
+        }
+        return $ids;
+    }
+
+    /**
+     * 获取会员【个人显式授权】的栏目 ID（不含角色继承）
+     * 供后台勾选框回显与计数使用，避免把角色继承的栏目固化成个人权限
+     * @param int $memberId
+     * @return array
+     */
+    public function getOwnCategories($memberId) {
         $memberId = (int)$memberId;
         $table = $this->db->table('member_categories');
         $rows = $this->db->fetchAll(
@@ -298,6 +338,90 @@ class MemberModel extends Model
             $ids[] = (int)$row['category_id'];
         }
         return $ids;
+    }
+
+    /**
+     * 获取会员所属角色的可投稿栏目（兼容老库无 categories 列的情况）
+     * @param int $memberId
+     * @return array [category_id, ...] 或 ['*'] 表示全部
+     */
+    public function getRoleCategories($memberId) {
+        $memberId = (int)$memberId;
+        $memberTable = $this->db->table('members');
+        $roleTable = $this->db->table('member_roles');
+        $member = $this->db->fetch(
+            "SELECT role_id FROM {$memberTable} WHERE id = ?",
+            [$memberId]
+        );
+        if (!$member || (int)($member['role_id'] ?? 0) <= 0) {
+            return [];
+        }
+        // 老库可能没有 categories 列，用 DDL 幂等补列
+        $ddl = new \qbcms\Core\Db\DDL();
+        $ddl->addColumn('member_roles', 'categories', [
+            'type' => 'text', 'nullable' => false, 'default' => '',
+        ]);
+        $role = $this->db->fetch(
+            "SELECT categories FROM {$roleTable} WHERE id = ?",
+            [(int)$member['role_id']]
+        );
+        if (!$role) {
+            return [];
+        }
+        $cats = \model\MemberRoleModel::parseCategories($role['categories'] ?? '');
+        // '*' = 全部栏目：解析为所有启用栏目 ID，保证与前台 in_array($categoryId, ...) 口径一致
+        if (in_array('*', $cats, true)) {
+            $catTable = $this->db->table('categories');
+            $rows = $this->db->fetchAll("SELECT id FROM {$catTable} WHERE status = 1");
+            $all = [];
+            foreach ($rows as $row) {
+                $all[] = (int)$row['id'];
+            }
+            return $all;
+        }
+        return $cats;
+    }
+
+    /**
+     * 获取会员【实际可投稿】的栏目 ID 列表（含授权栏目的所有子栏目）
+     *
+     * 后台「投稿栏目权限」勾选框只保存显式授权的栏目；这里在判定时递归展开
+     * 其所有后代栏目，使「授权父栏目 = 授权整棵子树」。子栏目是否真正可投稿，
+     * 仍由调用方的 postableCategoryTree / isPostableCategory 二次过滤，不影响安全。
+     *
+     * 与 getCategories() 的分工：
+     *   - getCategories()          —— 显式授权，供后台勾选框回显与计数（不展开，避免保存时固化继承权限）
+     *   - getEffectiveCategories() —— 展开后，供前台投稿判定（列表下拉 + 保存校验）
+     *
+     * @param int $memberId
+     * @return array [category_id, ...] 去重后的栏目 ID
+     */
+    public function getEffectiveCategories($memberId) {
+        $ids = $this->getCategories($memberId);
+        if (empty($ids)) {
+            return [];
+        }
+        $catTable = $this->db->table('categories');
+        $all = [];
+        foreach ($ids as $id) {
+            $all[(int)$id] = (int)$id;
+        }
+        $queue = array_values($all);
+        while ($queue) {
+            $pid = array_shift($queue);
+            $children = $this->db->fetchAll(
+                "SELECT id FROM {$catTable} WHERE parent_id = ?",
+                [$pid]
+            );
+            foreach ($children as $child) {
+                $cid = (int)$child['id'];
+                if (!isset($all[$cid])) {
+                    $all[$cid] = $cid;
+                    $queue[] = $cid;
+                }
+            }
+        }
+        return array_values($all);
     }
 
     /**

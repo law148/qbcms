@@ -309,6 +309,7 @@ member_read INTEGER NOT NULL DEFAULT 0,
             name TEXT NOT NULL,
             description TEXT,
             permissions TEXT DEFAULT '',
+            categories TEXT NOT NULL DEFAULT '',
             status INTEGER DEFAULT 1,
             create_time INTEGER DEFAULT 0
         )";
@@ -958,6 +959,7 @@ $sqls['model_fields_ukey'] = "CREATE UNIQUE INDEX IF NOT EXISTS {$prefix}model_f
             `name` VARCHAR(50) NOT NULL,
             `description` VARCHAR(200),
             `permissions` TEXT,
+            `categories` TEXT NOT NULL DEFAULT '',
             `status` TINYINT DEFAULT 1,
             `create_time` INT UNSIGNED DEFAULT 0
         ) ENGINE={$engine} DEFAULT CHARSET={$charset}";

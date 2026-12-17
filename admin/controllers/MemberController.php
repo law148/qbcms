@@ -33,7 +33,7 @@ class MemberController extends Controller
 
         // 为每个会员获取栏目权限数量
         foreach ($result['list'] as &$row) {
-            $row['category_count'] = count($memberModel->getCategories($row['id']));
+            $row['category_count'] = count($memberModel->getOwnCategories($row['id']));
         }
 
         $this->adminDisplay('member_index', [
@@ -221,7 +221,7 @@ class MemberController extends Controller
         }
 
         // GET: 显示编辑表单
-        $selectedCats = $memberModel->getCategories($id);
+        $selectedCats = $memberModel->getOwnCategories($id);
 
         $this->adminDisplay('member_form', [
             'categories'  => $categories,
