@@ -99,7 +99,7 @@ class ContributionController extends Controller
         $catModel = $this->model('Category');
 
         // Get member's allowed category IDs
-        $allowedIds = $memberModel->getCategories($member['id']);
+        $allowedIds = $memberModel->getEffectiveCategories($member['id']);
 
         // If no categories assigned, show message
         if (empty($allowedIds)) {
@@ -260,7 +260,7 @@ $switchForm = '<form method="get" action="' . e($this->url('create')) . '" class
         $successHtml = !empty($success) ? '<div class="success-box">' . e($success) . '</div>' : '';
 
 // Get allowed categories（投稿只支持文章类栏目）
-        $allowedIds = $memberModel->getCategories($member['id']);
+        $allowedIds = $memberModel->getEffectiveCategories($member['id']);
         $tree = $this->postableCategoryTree($catModel);
         $categoryOptions = $this->renderCategoryOptions($tree, $allowedIds, (int)$article['category_id']);
 
@@ -530,7 +530,7 @@ $error = '';
 
         $errorHtml = !empty($error) ? '<div class="error-box">' . e($error) . '</div>' : '';
 
-$allowedIds = $memberModel->getCategories($memberId);
+$allowedIds = $memberModel->getEffectiveCategories($memberId);
         $tree = $this->postableCategoryTree($catModel);
         $categoryOptions = $this->renderCategoryOptions($tree, $allowedIds, (int)$values['category_id']);
 
@@ -808,7 +808,7 @@ try {
             return '请选择栏目';
         }
 
-$allowedIds = $memberModel->getCategories($member['id']);
+$allowedIds = $memberModel->getEffectiveCategories($member['id']);
         if (!in_array($categoryId, $allowedIds)) {
             return '您无权向该栏目投稿';
         }
@@ -974,7 +974,7 @@ $filterUser  = ['id' => $member['id'], 'name' => $member['display_name'] ?: $mem
             return '请选择栏目';
         }
 
-$allowedIds = $memberModel->getCategories($member['id']);
+$allowedIds = $memberModel->getEffectiveCategories($member['id']);
         if (!in_array($categoryId, $allowedIds)) {
             return '您无权向该栏目投稿';
         }
@@ -1009,52 +1009,87 @@ $allowedIds = $memberModel->getCategories($member['id']);
      * Render category <select> options, filtered by allowed IDs
      */
     private function renderCategoryOptions($tree, $allowedIds, $selectedId = 0) {
-        $html = '';
-        foreach ($tree as $cat) {
-            if (!in_array((int)$cat['id'], $allowedIds)) {
-                continue;
+        // 树已经 postableCategoryTree() 按 member_post 筛选分层（祖先允许则后代继承）。
+        // 前台父栏目一律不可选（value 为空 + disabled），仅作层级标题；只有叶子栏目（不含子栏目）可投稿。
+        $allowed = array_map('intval', $allowedIds);
+        $walk = function ($nodes) use (&$walk, $allowed, $selectedId) {
+            $out = '';
+            foreach ($nodes as $cat) {
+                $id = (int)$cat['id'];
+                $label = $cat['level_prefix'] . $cat['name']
+                       . ((isset($cat['is_visible']) && (int)$cat['is_visible'] !== 1) ? '（导航隐藏）' : '');
+                // 先转义纯文本，再把每级 |-- 前缀换成缩进空格（&nbsp; 不被折叠），层次更分明
+                $label = str_replace('|--', '&nbsp;&nbsp;|--', e($label));
+                if (!empty($cat['_leaf'])) {
+                    // 叶子栏目：必须在会员被授权列表内才可投稿
+                    if (!in_array($id, $allowed, true)) {
+                        continue;
+                    }
+                    $sel = ($id === (int)$selectedId) ? ' selected' : '';
+                    $out .= '<option value="' . $id . '"' . $sel . '>' . $label . '</option>';
+                } else {
+                    // 父栏目：先显示父、再递归显示子；父本身不可选，仅当后代有可投稿栏目时才显示
+                    $sub = $walk($cat['_children']);
+                    if ($sub === '') {
+                        continue;
+                    }
+                    $out .= '<option value="" disabled>' . $label . '</option>' . $sub;
+                }
             }
-            $prefix = $cat['level_prefix'];
-            $sel = ((int)$cat['id'] === $selectedId) ? ' selected' : '';
-            $html .= '<option value="' . (int)$cat['id'] . '"' . $sel . '>'
-                   . e($prefix . $cat['name'])
-                   . '</option>';
-        }
-        return $html;
+            return $out;
+        };
+        return $walk($tree);
     }
 
 /**
-     * 投稿可选栏目树：栏目「允许会员投稿」开启，且所属模型「允许前台投稿」开启
+     * 投稿可选栏目树：与后台「新增文章」同一套系统栏目树（文章模型，含父/子栏目）。
+     * 哪些栏目最终进入下拉由 renderCategoryOptions() 按会员授权 allowedIds 过滤。
      *
      * @param mixed $catModel 栏目模型
      * @return array 按层级平铺、含 level / level_prefix
      */
     private function postableCategoryTree($catModel) {
-        $out = [];
-        foreach ($catModel->getTree() as $cat) {
-            if (!$this->categoryPostable($cat)) {
-                continue;
-            }
-            $out[] = $cat;
-        }
-        return $out;
-    }
+        // 与后台「新增文章」同源的系统文章栏目树，按 member_post 允许投稿筛选并分层。
+        // 筛选规则（自底向上，同后台）：祖先允许投稿则后代继承；整枝都不允许则剔除。
+        $flat = $catModel->getTreeByModel('article', 0, 0, false);
 
-    /**
-     * 栏目行是否可投稿（栏目开关 + 模型开关）
-     *
-     * @param array $cat 栏目行
-     * @return bool
-     */
-    private function categoryPostable($cat) {
-        if (!is_array($cat)) {
-            return false;
+        // 按 parent_id 还原嵌套树，并标记叶子
+        $byParent = [];
+        foreach ($flat as $cat) {
+            $pid = (int)(isset($cat['parent_id']) ? $cat['parent_id'] : 0);
+            $byParent[$pid][] = $cat;
         }
-        if ((int)(isset($cat['member_post']) ? $cat['member_post'] : 0) !== 1) {
-            return false;
-        }
-        $model = strtolower(trim((string)(isset($cat['model']) ? $cat['model'] : 'article')));
-        return $this->modelAllowsMemberPost($model);
+        $build = function ($pid) use (&$build, $byParent) {
+            $nodes = [];
+            foreach (isset($byParent[$pid]) ? $byParent[$pid] : [] as $cat) {
+                $cat['_children'] = $build((int)$cat['id']);
+                $cat['_leaf'] = empty($cat['_children']);
+                $nodes[] = $cat;
+            }
+            return $nodes;
+        };
+        $tree = $build(0);
+
+        // 自底向上筛选；返回 [保留节点, 子树内是否存在自身 member_post=1 的节点]
+        $filter = function ($nodes, $ancestorAllow) use (&$filter) {
+            $kept = [];
+            $anyAllow = false;
+            foreach ($nodes as $node) {
+                $selfAllow = ((int)(isset($node['member_post']) ? $node['member_post'] : 0) === 1);
+                list($childKept, $childAny) = $filter($node['_children'], $ancestorAllow || $selfAllow);
+                $anyAllow = $anyAllow || $selfAllow || $childAny;
+                if (!$selfAllow && !$ancestorAllow && !$childAny) {
+                    continue;
+                }
+                $node['_children'] = $childKept;
+                $node['_leaf'] = empty($childKept);
+                $node['_postable'] = ($selfAllow || $ancestorAllow);
+                $kept[] = $node;
+            }
+            return [$kept, $anyAllow];
+        };
+        list($result, $_) = $filter($tree, false);
+        return $result;
     }
 
     /**
@@ -1087,7 +1122,9 @@ $allowedIds = $memberModel->getCategories($member['id']);
         if (!$row) {
             return false;
         }
-        return $this->categoryPostable($row);
+        // 顺应系统栏目树口径：不再用栏目的 member_post 字段过滤，只按模型是否允许前台投稿判定
+        $model = strtolower(trim((string)(isset($row['model']) ? $row['model'] : 'article')));
+        return $this->modelAllowsMemberPost($model);
     }
 
     /**
